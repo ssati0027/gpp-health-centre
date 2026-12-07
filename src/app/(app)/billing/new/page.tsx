@@ -1,4 +1,6 @@
 import Link from 'next/link';
+import { ReceiptIndianRupee } from 'lucide-react';
+import PageHeader from '@/components/PageHeader';
 import InvoiceForm from '@/components/InvoiceForm';
 import { getSession, deptForRole } from '@/lib/auth';
 import { cleanSearch } from '@/lib/format';
@@ -20,7 +22,7 @@ export default async function NewBill({ searchParams }: { searchParams: Promise<
     const { data: patients } = await query;
     return (
       <div className="max-w-xl space-y-4">
-        <h1 className="text-xl font-bold md:text-2xl">New bill: choose patient</h1>
+        <PageHeader icon={ReceiptIndianRupee} title="New bill" subtitle="Step 1: choose the patient" />
         <form className="flex gap-2">
           <input name="q" defaultValue={q} className="input" placeholder="Search name, phone or patient ID" />
           <button className="btn-ghost">Search</button>
@@ -28,7 +30,7 @@ export default async function NewBill({ searchParams }: { searchParams: Promise<
         <div className="card divide-y divide-slate-100 !p-0">
           {!patients?.length && <p className="p-4 text-sm text-slate-500">No patients found.</p>}
           {patients?.map((p) => (
-            <Link key={p.id} href={`/billing/new?patient=${p.id}`} className="flex items-center justify-between px-4 py-3 hover:bg-slate-50">
+            <Link key={p.id} href={`/billing/new?patient=${p.id}`} className="list-row">
               <span className="font-medium">{p.name}</span>
               <span className="text-xs text-slate-500">
                 {p.uhid} {p.phone ? `· ${p.phone}` : ''}
@@ -51,7 +53,7 @@ export default async function NewBill({ searchParams }: { searchParams: Promise<
 
   return (
     <div className="max-w-3xl space-y-4">
-      <h1 className="text-xl font-bold md:text-2xl">New bill</h1>
+      <PageHeader icon={ReceiptIndianRupee} title="New bill" subtitle="Step 2: add items and save" />
       <InvoiceForm
         patient={patient}
         fixedDept={deptForRole(profile.role)}

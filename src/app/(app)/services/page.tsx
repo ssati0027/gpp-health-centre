@@ -1,4 +1,6 @@
 import { createService, setDeptShare, updateService } from '@/app/actions';
+import { Tags } from 'lucide-react';
+import PageHeader from '@/components/PageHeader';
 import { requireRole, DEPT_LABEL } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
@@ -13,8 +15,8 @@ export default async function Services() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-xl font-bold md:text-2xl">Services and profit share</h1>
-        <p className="mt-1 text-sm text-slate-500">
+        <PageHeader icon={Tags} title="Services and profit share" />
+        <p className="-mt-2 text-sm text-slate-500">
           &ldquo;Clinic share %&rdquo; is the part of each bill that comes to the clinic. The remaining part belongs to
           the pharmacy or scan centre. A service with its own % overrides the department default.
         </p>

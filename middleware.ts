@@ -17,28 +17,27 @@ export async function middleware(request: NextRequest) {
         setAll(cookiesToSet) {
           cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
           response = NextResponse.next({ request });
-          cookiesToSet.forEach(({ name, value, options }) =>
-            response.cookies.set(name, value, options)
-          );
+          cookiesToSet.forEach(({ name, value, options }) => response.cookies.set(name, value, options));
         },
       },
     }
   );
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // getClaims() verifies the login token locally (no round trip to Supabase Auth on every page)
+  // and refreshes the session when it is about to expire.
+  const { data } = await supabase.auth.getClaims();
+  const userId = data?.claims?.sub;
 
   const path = request.nextUrl.pathname;
   const isPublic = PUBLIC_PATHS.includes(path);
 
-  if (!user && !isPublic) {
+  if (!userId && !isPublic) {
     const url = request.nextUrl.clone();
     url.pathname = '/login';
     url.search = '';
     return NextResponse.redirect(url);
   }
-  if (user && path === '/login') {
+  if (userId && path === '/login') {
     const url = request.nextUrl.clone();
     url.pathname = '/dashboard';
     url.search = '';

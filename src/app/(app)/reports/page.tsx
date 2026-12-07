@@ -1,4 +1,6 @@
 import { requireRole } from '@/lib/auth';
+import { ScanLine, Upload } from 'lucide-react';
+import PageHeader from '@/components/PageHeader';
 import LiveReports from '@/components/LiveReports';
 import UploadReport from '@/components/UploadReport';
 
@@ -16,9 +18,9 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
 
   return (
     <div className="space-y-5">
-      <h1 className="text-xl font-bold md:text-2xl">Scan reports</h1>
+      <PageHeader icon={ScanLine} title="Scan reports" subtitle="Uploads reach the doctor instantly" />
       <section className="card">
-        <h2 className="mb-3 font-semibold">Upload a report</h2>
+        <h2 className="mb-3 flex items-center gap-2 font-semibold"><Upload size={18} className="text-brand-600" /> Upload a report</h2>
         <UploadReport initialPatient={initial as any} />
       </section>
       <section className="card">

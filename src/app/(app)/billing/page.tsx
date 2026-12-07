@@ -1,4 +1,6 @@
 import Link from 'next/link';
+import { ReceiptIndianRupee, Plus, Filter } from 'lucide-react';
+import PageHeader from '@/components/PageHeader';
 import { getSession, DEPT_LABEL } from '@/lib/auth';
 import { fmtDateTime, inr, istToday } from '@/lib/format';
 
@@ -30,12 +32,11 @@ export default async function Billing({
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-bold md:text-2xl">Billing</h1>
+      <PageHeader icon={ReceiptIndianRupee} title="Billing" subtitle="All bills for the selected dates">
         <Link href="/billing/new" className="btn-primary">
-          + New bill
+          <Plus size={16} /> New bill
         </Link>
-      </div>
+      </PageHeader>
 
       <form className="card grid grid-cols-2 items-end gap-3 md:grid-cols-5">
         <div>
@@ -59,7 +60,7 @@ export default async function Billing({
             </select>
           </div>
         )}
-        <button className="btn-ghost">Filter</button>
+        <button className="btn-ghost"><Filter size={16} /> Filter</button>
       </form>
 
       <div className="text-sm text-slate-600">
@@ -69,7 +70,7 @@ export default async function Billing({
       <div className="card divide-y divide-slate-100 !p-0">
         {!invoices?.length && <p className="p-4 text-sm text-slate-500">No bills in this range.</p>}
         {invoices?.map((i: any) => (
-          <Link key={i.id} href={`/billing/${i.id}`} className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-slate-50">
+          <Link key={i.id} href={`/billing/${i.id}`} className="list-row">
             <div className="min-w-0">
               <div className="truncate font-medium">{i.patients?.name}</div>
               <div className="text-xs text-slate-500">

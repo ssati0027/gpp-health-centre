@@ -23,16 +23,16 @@ export function deptForRole(role: Role): Dept | null {
   return role === 'staff' ? 'clinic' : role === 'pharmacy' ? 'pharmacy' : role === 'scan' ? 'scan' : null;
 }
 
+// Runs once per request (React cache), shared by the layout and the page.
 export const getSession = cache(async () => {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) redirect('/login');
+  const { data } = await supabase.auth.getClaims();
+  const userId = data?.claims?.sub;
+  if (!userId) redirect('/login');
   const { data: profile } = await supabase
     .from('profiles')
     .select('id, full_name, email, role, active')
-    .eq('id', user.id)
+    .eq('id', userId)
     .maybeSingle();
   if (!profile || !profile.active) redirect('/no-access');
   return { supabase, profile: profile as Profile };

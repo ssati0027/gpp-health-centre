@@ -1,4 +1,6 @@
 import Link from 'next/link';
+import { Plus, Upload, Stethoscope, ScanLine, ReceiptIndianRupee, Save } from 'lucide-react';
+import SubmitButton from '@/components/SubmitButton';
 import { notFound } from 'next/navigation';
 import { addVisit } from '@/app/actions';
 import { getSession, DEPT_LABEL } from '@/lib/auth';
@@ -46,7 +48,11 @@ export default async function PatientPage({
     <div className="space-y-5">
       <div className="card">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
+          <div className="flex items-start gap-3">
+            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-brand-50 text-lg font-bold text-brand-700">
+              {patient.name.trim().charAt(0).toUpperCase()}
+            </span>
+            <div>
             <h1 className="text-xl font-bold md:text-2xl">{patient.name}</h1>
             <div className="text-sm text-slate-500">
               {patient.uhid}
@@ -55,10 +61,18 @@ export default async function PatientPage({
               {patient.phone ? ` · ${patient.phone}` : ''}
             </div>
             {patient.address && <div className="mt-1 text-sm text-slate-600">{patient.address}</div>}
+            </div>
           </div>
-          <Link href={`/billing/new?patient=${patient.id}`} className="btn-primary">
-            + New bill
-          </Link>
+          <div className="flex flex-wrap gap-2">
+            <Link href={`/billing/new?patient=${patient.id}`} className="btn-primary">
+              <Plus size={16} /> New bill
+            </Link>
+            {canSeeScans && (
+              <Link href={`/reports?patient=${patient.id}`} className="btn-ghost">
+                <Upload size={16} /> Scan report
+              </Link>
+            )}
+          </div>
         </div>
       </div>
 
@@ -66,7 +80,7 @@ export default async function PatientPage({
 
       {isAdmin && (
         <section className="card space-y-4">
-          <h2 className="font-semibold">Consultations</h2>
+          <h2 className="flex items-center gap-2 font-semibold"><Stethoscope size={18} className="text-brand-600" /> Consultations</h2>
           <details className="rounded-lg border border-slate-200 p-3">
             <summary className="cursor-pointer text-sm font-medium text-brand-700">+ Add consultation note</summary>
             <form action={addVisit} className="mt-3 space-y-3">
@@ -95,7 +109,7 @@ export default async function PatientPage({
                 <label className="label">Follow-up date</label>
                 <input type="date" name="follow_up_date" className="input md:w-60" />
               </div>
-              <button className="btn-primary">Save note</button>
+              <SubmitButton pendingText="Saving…"><Save size={16} /> Save note</SubmitButton>
             </form>
           </details>
 
@@ -130,7 +144,7 @@ export default async function PatientPage({
 
       {canSeeScans && (
         <section className="card">
-          <h2 className="mb-2 font-semibold">Scan reports</h2>
+          <h2 className="mb-2 flex items-center gap-2 font-semibold"><ScanLine size={18} className="text-brand-600" /> Scan reports</h2>
           {!reports.data?.length ? (
             <p className="text-sm text-slate-500">No scan reports for this patient.</p>
           ) : (
@@ -148,7 +162,7 @@ export default async function PatientPage({
       )}
 
       <section className="card">
-        <h2 className="mb-2 font-semibold">Bills</h2>
+        <h2 className="mb-2 flex items-center gap-2 font-semibold"><ReceiptIndianRupee size={18} className="text-brand-600" /> Bills</h2>
         {!invoices.data?.length ? (
           <p className="text-sm text-slate-500">No bills yet.</p>
         ) : (

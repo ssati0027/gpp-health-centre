@@ -1,4 +1,6 @@
 import { requireRole, DEPT_LABEL } from '@/lib/auth';
+import { HandCoins } from 'lucide-react';
+import PageHeader from '@/components/PageHeader';
 import { inr, istToday, istMonthStart } from '@/lib/format';
 import PrintButton from '@/components/PrintButton';
 
@@ -19,10 +21,9 @@ export default async function Settlements({ searchParams }: { searchParams: Prom
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-bold md:text-2xl">Settlements</h1>
+      <PageHeader icon={HandCoins} title="Settlements" subtitle="Clinic share and partner payouts">
         <PrintButton />
-      </div>
+      </PageHeader>
 
       <form className="card grid grid-cols-2 items-end gap-3 md:grid-cols-4 print:hidden">
         <div>

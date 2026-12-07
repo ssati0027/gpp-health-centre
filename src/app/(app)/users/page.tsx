@@ -1,4 +1,7 @@
 import { createUser, resetPassword, toggleUser } from '@/app/actions';
+import { UserCog, UserPlus } from 'lucide-react';
+import PageHeader from '@/components/PageHeader';
+import SubmitButton from '@/components/SubmitButton';
 import { requireRole, ROLE_LABEL, type Role } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
@@ -10,7 +13,7 @@ export default async function Users({ searchParams }: { searchParams: Promise<{ 
 
   return (
     <div className="max-w-3xl space-y-5">
-      <h1 className="text-xl font-bold md:text-2xl">Users</h1>
+      <PageHeader icon={UserCog} title="Users" subtitle="Create a login for each section" />
       {error && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
       {ok && <p className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">{ok}</p>}
 
@@ -40,7 +43,7 @@ export default async function Users({ searchParams }: { searchParams: Promise<{ 
             <input name="password" type="text" minLength={8} required className="input" autoComplete="off" />
           </div>
           <div className="md:col-span-2">
-            <button className="btn-primary">Create login</button>
+            <SubmitButton pendingText="Creating…"><UserPlus size={16} /> Create login</SubmitButton>
           </div>
         </form>
       </section>
