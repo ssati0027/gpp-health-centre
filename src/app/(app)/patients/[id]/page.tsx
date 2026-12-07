@@ -1,12 +1,13 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { Plus, Upload, Phone, MapPin, Printer, CalendarClock, Stethoscope, ReceiptText, ScanLine, FileText, ImageIcon } from 'lucide-react';
+import { ClipboardList, Plus, Upload, Phone, MapPin, Printer, CalendarClock, Stethoscope, ReceiptText, ScanLine, FileText, ImageIcon } from 'lucide-react';
 import { addVisit, updatePatient } from '@/app/actions';
 import { getSession } from '@/lib/auth';
 import { fmtDate, fmtDateTime, inr, inr0, istToday } from '@/lib/format';
 import { PageHeader, Avatar, Badge, StatusBadge, DeptBadge, Empty } from '@/components/ui';
 import { RowLink } from '@/components/client-ui';
 import { EditPatientButton, ConsultationButton } from '@/components/PatientModals';
+import { PrescriptionList, UploadPrescriptionButton } from '@/components/Prescriptions';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,6 +23,8 @@ export default async function PatientPage({
   const { supabase, profile } = await getSession();
   const isAdmin = profile.role === 'admin';
   const canSeeScans = isAdmin || profile.role === 'scan';
+  const canSeeRx = ['admin', 'staff', 'pharmacy'].includes(profile.role);
+  const canUploadRx = isAdmin || profile.role === 'staff';
 
   const [{ data: patient }, visits, invoices, reports] = await Promise.all([
     supabase.from('patients').select('*').eq('id', id).maybeSingle(),
@@ -49,6 +52,7 @@ export default async function PatientPage({
 
   const tabs = [
     ...(isAdmin ? [{ k: 'consultations', l: 'Consultations', n: v.length, i: Stethoscope }] : []),
+    ...(canSeeRx ? [{ k: 'prescriptions', l: 'Prescriptions', n: null as number | null, i: ClipboardList }] : []),
     { k: 'bills', l: 'Bills', n: bills.length, i: ReceiptText },
     ...(canSeeScans ? [{ k: 'reports', l: 'Scan reports', n: reps.length, i: ScanLine }] : []),
   ];
@@ -86,6 +90,7 @@ export default async function PatientPage({
           </div>
           <div className="flex shrink-0 flex-wrap gap-2">
             <EditPatientButton patient={patient} action={updatePatient} />
+            {canUploadRx && <UploadPrescriptionButton patientId={patient.id} className="btn-ghost" label="Prescription" />}
             {canSeeScans && (
               <Link href={`/reports?patient=${patient.id}`} className="btn-ghost">
                 <Upload size={15} /> Scan report
@@ -132,7 +137,9 @@ export default async function PatientPage({
           >
             <t.i size={16} className={tab === t.k ? 'text-brand-600' : ''} />
             {t.l}
-            <span className={`rounded-full px-1.5 text-xs tabular ${tab === t.k ? 'bg-brand-50 text-brand-700' : 'bg-slate-100 text-slate-500'}`}>{t.n}</span>
+            {t.n != null && (
+              <span className={`rounded-full px-1.5 text-xs tabular ${tab === t.k ? 'bg-brand-50 text-brand-700' : 'bg-slate-100 text-slate-500'}`}>{t.n}</span>
+            )}
           </Link>
         ))}
       </nav>
@@ -217,6 +224,12 @@ export default async function PatientPage({
                 ))}
               </ol>
             )}
+          </div>
+        )}
+
+        {tab === 'prescriptions' && (
+          <div className="card overflow-hidden">
+            <PrescriptionList patientId={patient.id} canUpload={canUploadRx} canDelete={isAdmin} />
           </div>
         )}
 

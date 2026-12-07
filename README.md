@@ -27,7 +27,8 @@ the outstanding balance each partner owes.
 1. **Supabase**: create a free project at supabase.com.
    - SQL Editor: paste and run `supabase/schema.sql`.
    - SQL Editor: then run `supabase/002_dashboard.sql` (dashboard charts and speed indexes)
-     and `supabase/003_partner_payments.sql` (track shares handed over by pharmacy and scan centre).
+     and `supabase/003_partner_payments.sql` (track shares handed over by pharmacy and scan centre)
+     and `supabase/004_prescriptions.sql` (prescription photo/PDF uploads, visible to the pharmacy).
    - Authentication > Providers > Email: turn **off** "Allow new users to sign up".
 2. **First doctor login**:
    - Authentication > Users > Add user (email + password, tick Auto Confirm).

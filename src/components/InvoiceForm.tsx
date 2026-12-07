@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useActionState, useEffect, useMemo, useRef, useState } from 'react';
 import { Search, Plus, Minus, Trash2, PackagePlus, Banknote, Smartphone, CreditCard, Clock3, Loader2, ShoppingCart, AlertCircle } from 'lucide-react';
 import { createInvoiceAction } from '@/app/actions';
+import { LatestPrescriptionLink } from './Prescriptions';
 
 type Svc = { id: string; department: string; name: string; price: number };
 type Item = { key: number; service_id: string | null; description: string; qty: number; unit_price: string };
@@ -97,6 +98,7 @@ export default function InvoiceForm({
               Change
             </Link>
           </div>
+          {dept === 'pharmacy' && <LatestPrescriptionLink patientId={patient.id} />}
           {fixedDept === null ? (
             <div className="seg">
               {Object.entries(LABEL).map(([k, v]) => (
