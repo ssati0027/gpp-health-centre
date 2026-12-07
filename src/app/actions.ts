@@ -11,6 +11,10 @@ const num = (fd: FormData, k: string) => {
   const v = str(fd, k);
   return v === '' ? null : Number(v);
 };
+const ok = (path: string, msg: string) => redirect(`${path}${path.includes('?') ? '&' : '?'}ok=${encodeURIComponent(msg)}`);
+const fail = (path: string, msg: string) =>
+  redirect(`${path}${path.includes('?') ? '&' : '?'}error=${encodeURIComponent(msg)}`);
+const pct = (v: number | null) => (v === null ? null : Math.min(100, Math.max(0, v)));
 
 async function adminOnly() {
   const s = await getSession();
@@ -39,7 +43,7 @@ export async function signOut() {
 export async function createPatient(fd: FormData) {
   const { supabase } = await getSession();
   const name = str(fd, 'name');
-  if (!name) redirect('/patients/new?error=Name is required');
+  if (!name) fail('/patients/new', 'Name is required');
   const { data, error } = await supabase
     .from('patients')
     .insert({
@@ -49,11 +53,31 @@ export async function createPatient(fd: FormData) {
       gender: str(fd, 'gender') || null,
       address: str(fd, 'address') || null,
     })
-    .select('id')
+    .select('id, uhid')
     .single();
-  if (error) redirect('/patients/new?error=' + encodeURIComponent(error.message));
+  if (error) fail('/patients/new', error.message);
   const next = str(fd, 'next');
-  redirect(next === 'bill' ? `/billing/new?patient=${data.id}` : `/patients/${data.id}`);
+  ok(next === 'bill' ? `/billing/new?patient=${data.id}` : `/patients/${data.id}`, `Patient registered · ${data.uhid}`);
+}
+
+export async function updatePatient(fd: FormData) {
+  const { supabase } = await getSession();
+  const id = str(fd, 'id');
+  const name = str(fd, 'name');
+  if (!name) fail(`/patients/${id}`, 'Name is required');
+  const { error } = await supabase
+    .from('patients')
+    .update({
+      name,
+      phone: str(fd, 'phone') || null,
+      age: num(fd, 'age'),
+      gender: str(fd, 'gender') || null,
+      address: str(fd, 'address') || null,
+    })
+    .eq('id', id);
+  if (error) fail(`/patients/${id}`, error.message);
+  revalidatePath(`/patients/${id}`);
+  ok(`/patients/${id}`, 'Patient details updated');
 }
 
 export async function addVisit(fd: FormData) {
@@ -68,9 +92,9 @@ export async function addVisit(fd: FormData) {
     advice: str(fd, 'advice') || null,
     follow_up_date: str(fd, 'follow_up_date') || null,
   });
-  if (error) redirect(`/patients/${patientId}?error=` + encodeURIComponent(error.message));
+  if (error) fail(`/patients/${patientId}?tab=consultations`, error.message);
   revalidatePath(`/patients/${patientId}`);
-  redirect(`/patients/${patientId}`);
+  ok(`/patients/${patientId}?tab=consultations`, 'Consultation saved');
 }
 
 // ---------- billing ----------
@@ -101,7 +125,7 @@ export async function createInvoiceAction(_prev: any, fd: FormData) {
     p_notes: str(fd, 'notes'),
   });
   if (error) return { error: error.message };
-  redirect(`/billing/${data}`);
+  ok(`/billing/${data}`, 'Bill saved');
 }
 
 export async function cancelInvoice(fd: FormData) {
@@ -109,7 +133,7 @@ export async function cancelInvoice(fd: FormData) {
   const id = str(fd, 'id');
   await supabase.from('invoices').update({ status: 'cancelled' }).eq('id', id);
   revalidatePath(`/billing/${id}`);
-  redirect(`/billing/${id}`);
+  ok(`/billing/${id}`, 'Bill cancelled');
 }
 
 export async function markInvoicePaid(fd: FormData) {
@@ -117,90 +141,90 @@ export async function markInvoicePaid(fd: FormData) {
   const id = str(fd, 'id');
   await supabase.from('invoices').update({ status: 'paid' }).eq('id', id).eq('status', 'pending');
   revalidatePath(`/billing/${id}`);
-  redirect(`/billing/${id}`);
+  ok(`/billing/${id}`, 'Marked as paid');
 }
 
 // ---------- services & shares (admin) ----------
 export async function setDeptShare(fd: FormData) {
   const { supabase } = await adminOnly();
-  const pct = Math.min(100, Math.max(0, num(fd, 'pct') ?? 0));
-  await supabase.from('departments').update({ default_clinic_share_pct: pct }).eq('code', str(fd, 'code'));
+  const code = str(fd, 'code');
+  await supabase.from('departments').update({ default_clinic_share_pct: pct(num(fd, 'pct')) ?? 0 }).eq('code', code);
   revalidatePath('/services');
-  redirect('/services');
+  ok(`/services?dept=${code}`, 'Default share updated');
 }
 
 export async function createService(fd: FormData) {
   const { supabase } = await adminOnly();
   const name = str(fd, 'name');
-  if (!name) redirect('/services');
-  const pct = num(fd, 'pct');
-  await supabase.from('services').insert({
-    department: str(fd, 'department'),
+  const department = str(fd, 'department');
+  if (!name) fail(`/services?dept=${department}`, 'Service name is required');
+  const { error } = await supabase.from('services').insert({
+    department,
     name,
     price: num(fd, 'price') ?? 0,
-    clinic_share_pct: pct === null ? null : Math.min(100, Math.max(0, pct)),
+    clinic_share_pct: pct(num(fd, 'pct')),
   });
+  if (error) fail(`/services?dept=${department}`, error.message);
   revalidatePath('/services');
-  redirect('/services');
+  ok(`/services?dept=${department}`, `${name} added`);
 }
 
 export async function updateService(fd: FormData) {
   const { supabase } = await adminOnly();
-  const pct = num(fd, 'pct');
-  await supabase
+  const department = str(fd, 'department');
+  const { error } = await supabase
     .from('services')
     .update({
       name: str(fd, 'name'),
       price: num(fd, 'price') ?? 0,
-      clinic_share_pct: pct === null ? null : Math.min(100, Math.max(0, pct)),
+      clinic_share_pct: pct(num(fd, 'pct')),
       active: fd.get('active') === 'on',
     })
     .eq('id', str(fd, 'id'));
+  if (error) fail(`/services?dept=${department}`, error.message);
   revalidatePath('/services');
-  redirect('/services');
+  ok(`/services?dept=${department}`, 'Service updated');
 }
 
 // ---------- users (admin) ----------
 export async function createUser(fd: FormData) {
-  const { profile } = await adminOnly();
+  await adminOnly();
   const email = str(fd, 'email').toLowerCase();
   const password = str(fd, 'password');
   const full_name = str(fd, 'full_name');
   const role = str(fd, 'role');
   if (!email || !full_name || password.length < 8 || !['admin', 'staff', 'pharmacy', 'scan'].includes(role)) {
-    redirect('/users?error=' + encodeURIComponent('Fill all fields. Password needs 8+ characters.'));
+    fail('/users', 'Fill all fields. Password needs 8+ characters.');
   }
   const admin = createAdminClient();
   const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true });
-  if (error || !data.user) redirect('/users?error=' + encodeURIComponent(error?.message ?? 'Could not create user'));
-  const { error: pErr } = await admin
-    .from('profiles')
-    .insert({ id: data.user.id, full_name, email, role, active: true });
+  if (error || !data.user) fail('/users', error?.message ?? 'Could not create user');
+  const { error: pErr } = await admin.from('profiles').insert({ id: data.user!.id, full_name, email, role, active: true });
   if (pErr) {
-    await admin.auth.admin.deleteUser(data.user.id);
-    redirect('/users?error=' + encodeURIComponent(pErr.message));
+    await admin.auth.admin.deleteUser(data.user!.id);
+    fail('/users', pErr.message);
   }
-  void profile;
   revalidatePath('/users');
-  redirect('/users?ok=' + encodeURIComponent(`Login created for ${full_name}`));
+  ok('/users', `Login created for ${full_name}`);
 }
 
 export async function toggleUser(fd: FormData) {
   const { profile } = await adminOnly();
   const id = str(fd, 'id');
-  if (id === profile.id) redirect('/users?error=' + encodeURIComponent('You cannot deactivate yourself'));
+  if (id === profile.id) fail('/users', 'You cannot deactivate yourself');
+  const active = fd.get('active') === 'true';
   const admin = createAdminClient();
-  await admin.from('profiles').update({ active: fd.get('active') === 'true' }).eq('id', id);
+  await admin.from('profiles').update({ active }).eq('id', id);
   revalidatePath('/users');
-  redirect('/users');
+  ok('/users', active ? 'Login reactivated' : 'Login deactivated');
 }
 
 export async function resetPassword(fd: FormData) {
   await adminOnly();
   const password = str(fd, 'password');
-  if (password.length < 8) redirect('/users?error=' + encodeURIComponent('Password needs 8+ characters'));
+  if (password.length < 8) fail('/users', 'Password needs 8+ characters');
   const admin = createAdminClient();
   const { error } = await admin.auth.admin.updateUserById(str(fd, 'id'), { password });
-  if (error) redirect('/users?error=' + encodeURIComponent(error.message));
-  redirect('/users?ok=' + encodeURIComponent('Password updated'));
+  if (error) fail('/users', error.message);
+  ok('/users', 'Password updated');
 }

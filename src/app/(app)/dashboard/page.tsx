@@ -1,72 +1,40 @@
 import Link from 'next/link';
 import {
-  LayoutDashboard,
   IndianRupee,
   Building2,
   HandCoins,
   Users,
-  ScanLine,
-  Plus,
-  UserPlus,
-  Upload,
-  ReceiptIndianRupee,
+  ReceiptText,
   Clock3,
-  ChevronRight,
+  ArrowRight,
   AlertTriangle,
+  ScanLine,
+  CalendarDays,
 } from 'lucide-react';
 import { getSession, DEPT_LABEL, deptForRole } from '@/lib/auth';
-import { inr, fmtDateTime, istToday } from '@/lib/format';
-import PageHeader from '@/components/PageHeader';
+import { inr, inr0, fmtTime, fmtDate, istToday, addDays } from '@/lib/format';
+import { PageHeader, Kpi, StatusBadge, DeptBadge, Avatar, Empty } from '@/components/ui';
+import { RowLink } from '@/components/client-ui';
 import LiveReports from '@/components/LiveReports';
-import { RevenueChart, ShareTrendChart, HBarList, DEPT_COLOR } from '@/components/DashboardCharts';
+import { RevenueChart, ShareTrendChart, HBarList } from '@/components/DashboardCharts';
+import { DEPT_COLOR } from '@/lib/colors';
 
 export const dynamic = 'force-dynamic';
+export const metadata = { title: 'Dashboard' };
 
 const RANGES = [
-  { key: '7', label: '7 days' },
-  { key: '30', label: '30 days' },
-  { key: '90', label: '90 days' },
+  { key: '7', label: '7D' },
+  { key: '30', label: '30D' },
+  { key: '90', label: '90D' },
 ];
 const PAY_LABEL: Record<string, string> = { cash: 'Cash', upi: 'UPI', card: 'Card', due: 'Due (unpaid)' };
 
-function addDays(iso: string, n: number) {
-  const d = new Date(iso + 'T00:00:00Z');
-  d.setUTCDate(d.getUTCDate() + n);
-  return d.toISOString().slice(0, 10);
-}
+const sumRows = (rows: any[], k: string) => rows.reduce((a, r) => a + Number(r[k] ?? 0), 0);
+const delta = (cur: number, prev: number) => (prev > 0 ? ((cur - prev) / prev) * 100 : null);
 
-function Stat({
-  icon: Icon,
-  label,
-  value,
-  sub,
-  tone = 'brand',
-}: {
-  icon: any;
-  label: string;
-  value: string;
-  sub?: string;
-  tone?: 'brand' | 'blue' | 'orange' | 'violet' | 'amber';
-}) {
-  const tones = {
-    brand: 'bg-brand-50 text-brand-600',
-    blue: 'bg-blue-50 text-blue-600',
-    orange: 'bg-orange-50 text-orange-600',
-    violet: 'bg-violet-50 text-violet-600',
-    amber: 'bg-amber-50 text-amber-600',
-  };
-  return (
-    <div className="card">
-      <div className="flex items-start justify-between">
-        <div className="text-xs font-medium uppercase tracking-wide text-slate-500">{label}</div>
-        <span className={`flex h-9 w-9 items-center justify-center rounded-xl ${tones[tone]}`}>
-          <Icon size={18} />
-        </span>
-      </div>
-      <div className="mt-2 text-2xl font-bold tracking-tight text-slate-900">{value}</div>
-      {sub && <div className="mt-0.5 text-xs text-slate-500">{sub}</div>}
-    </div>
-  );
+function greeting() {
+  const h = Number(new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', hour12: false }));
+  return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
 }
 
 export default async function Dashboard({ searchParams }: { searchParams: Promise<{ range?: string }> }) {
@@ -77,30 +45,31 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const canScans = isAdmin || profile.role === 'scan';
   const today = istToday();
   const from = addDays(today, -(days - 1));
+  const prevTo = addDays(from, -1);
+  const prevFrom = addDays(prevTo, -(days - 1));
 
-  const [statsRes, todayRes, recent, unreviewed] = await Promise.all([
+  const [statsRes, prevRes, todayRes, yestRes, recent] = await Promise.all([
     supabase.rpc('dashboard_stats', { p_from: from, p_to: today }),
+    supabase.rpc('settlement_departments', { p_from: prevFrom, p_to: prevTo }),
     supabase.rpc('settlement_departments', { p_from: today, p_to: today }),
+    supabase.rpc('settlement_departments', { p_from: addDays(today, -1), p_to: addDays(today, -1) }),
     supabase
       .from('invoices')
-      .select('id, invoice_no, department, total, status, created_at, patients(name)')
+      .select('id, invoice_no, department, total, status, payment_mode, created_at, patients(name, uhid)')
       .order('created_at', { ascending: false })
-      .limit(6),
-    isAdmin
-      ? supabase.from('scan_reports').select('id', { count: 'exact', head: true }).eq('reviewed', false)
-      : Promise.resolve({ count: 0 } as any),
+      .limit(7),
   ]);
 
   const stats: any = statsRes.data;
+  const prev = (prevRes.data ?? []) as any[];
   const todayRows = (todayRes.data ?? []) as any[];
-  const todayNet = todayRows.reduce((a, r) => a + Number(r.net ?? 0), 0);
-  const todayBills = todayRows.reduce((a, r) => a + Number(r.invoice_count ?? 0), 0);
-  const todayShare = todayRows.reduce((a, r) => a + Number(r.clinic_share ?? 0), 0);
+  const yest = (yestRes.data ?? []) as any[];
+  const todayNet = sumRows(todayRows, 'net');
 
   const myDept = deptForRole(profile.role);
   const depts = isAdmin ? ['clinic', 'pharmacy', 'scan'] : myDept ? [myDept] : [];
   const daily = ((stats?.daily ?? []) as any[]).map((d) => ({
-    ...d,
+    day: d.day,
     clinic: Number(d.clinic),
     pharmacy: Number(d.pharmacy),
     scan: Number(d.scan),
@@ -108,183 +77,222 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   }));
   const totals = stats?.totals ?? {};
   const payments = ((stats?.payments ?? []) as any[])
-    .map((p) => ({ name: PAY_LABEL[p.mode] ?? p.mode, amount: Number(p.amount), note: `${p.count} bills` }))
+    .map((p) => ({ name: PAY_LABEL[p.mode] ?? p.mode, amount: Number(p.amount), note: `${p.count}` }))
     .sort((a, b) => b.amount - a.amount);
-  const top = ((stats?.top_items ?? []) as any[]).map((t) => ({
-    name: t.name,
-    amount: Number(t.amount),
-    note: `Qty ${Number(t.qty)}`,
-  }));
-  const deptTotals = depts.map((d) => ({ d, v: daily.reduce((s, x) => s + (x[d] || 0), 0) }));
-  const rangeLabel = RANGES.find((r) => Number(r.key) === days)!.label;
+  const top = ((stats?.top_items ?? []) as any[]).map((t) => ({ name: t.name, amount: Number(t.amount), note: `×${Number(t.qty)}` }));
+  const mix = depts.map((d) => ({ name: DEPT_LABEL[d], amount: daily.reduce((s, x) => s + ((x as any)[d] || 0), 0), color: DEPT_COLOR[d] }));
+  const rangeText = `Last ${days} days`;
+  const firstName = profile.full_name.replace(/^(dr\.?\s+)/i, 'Dr ').split(' ').slice(0, profile.full_name.match(/^dr/i) ? 2 : 1).join(' ');
 
   return (
     <div className="space-y-6">
       <PageHeader
-        icon={LayoutDashboard}
-        title={`Hello, ${profile.full_name}`}
-        subtitle={new Date().toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
+        title={`${greeting()}, ${firstName}`}
+        subtitle={
+          <span className="inline-flex items-center gap-1.5">
+            <CalendarDays size={14} />
+            {new Date().toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
+          </span>
+        }
       >
-        <Link href="/billing/new" className="btn-primary">
-          <Plus size={16} /> New bill
-        </Link>
-        <Link href="/patients/new" className="btn-ghost">
-          <UserPlus size={16} /> Patient
-        </Link>
-        {canScans && (
-          <Link href="/reports" className="btn-ghost">
-            <Upload size={16} /> Scan report
-          </Link>
-        )}
-      </PageHeader>
-
-      {/* Today */}
-      <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat icon={IndianRupee} label="Billed today" value={inr(todayNet)} sub={`${todayBills} bills`} />
-        {isAdmin ? (
-          <>
-            <Stat icon={Building2} tone="blue" label="Clinic share today" value={inr(todayShare)} />
-            <Stat icon={HandCoins} tone="orange" label="Partners today" value={inr(todayNet - todayShare)} />
-            <Stat icon={ScanLine} tone="violet" label="Reports to review" value={String(unreviewed.count ?? 0)} sub="scan uploads" />
-          </>
-        ) : (
-          <>
-            <Stat icon={ReceiptIndianRupee} tone="blue" label={`Billed in ${rangeLabel}`} value={inr(totals.net ?? 0)} sub={`${totals.bills ?? 0} bills`} />
-            <Stat icon={Clock3} tone="amber" label="Unpaid (due)" value={inr(totals.due ?? 0)} sub={rangeLabel} />
-            <Stat icon={Users} tone="violet" label="Patients" value={String(stats?.patients_total ?? 0)} sub={`${stats?.patients_new ?? 0} new in ${rangeLabel}`} />
-          </>
-        )}
-      </section>
-
-      {/* Range filter */}
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="text-lg font-semibold text-slate-900">Analytics</h2>
-        <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1">
+        <div className="seg">
           {RANGES.map((r) => (
-            <Link
-              key={r.key}
-              href={`/dashboard?range=${r.key}`}
-              scroll={false}
-              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                Number(r.key) === days ? 'bg-brand-600 text-white' : 'text-slate-600 hover:bg-slate-100'
-              }`}
-            >
+            <Link key={r.key} href={`/dashboard?range=${r.key}`} scroll={false} className={Number(r.key) === days ? 'on' : ''}>
               {r.label}
             </Link>
           ))}
         </div>
+      </PageHeader>
+
+      {/* Today strip */}
+      <div className="card flex flex-wrap items-stretch divide-slate-100 max-md:divide-y md:divide-x">
+        {[
+          { label: 'Billed today', value: inr0(todayNet), d: delta(todayNet, sumRows(yest, 'net')) },
+          { label: 'Bills today', value: String(sumRows(todayRows, 'invoice_count')), d: null },
+          ...(isAdmin
+            ? [
+                { label: 'Clinic share today', value: inr0(sumRows(todayRows, 'clinic_share')), d: null },
+                { label: 'Partners today', value: inr0(sumRows(todayRows, 'partner_payable')), d: null },
+              ]
+            : []),
+        ].map((x) => (
+          <div key={x.label} className="min-w-[50%] flex-1 px-5 py-4 md:min-w-0">
+            <div className="text-xs font-medium text-slate-500">{x.label}</div>
+            <div className="mt-1 flex items-baseline gap-2">
+              <span className="text-xl font-semibold tabular text-slate-900">{x.value}</span>
+              {x.d != null && (
+                <span className={`text-xs font-medium ${x.d >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
+                  {x.d >= 0 ? '↑' : '↓'} {Math.abs(x.d).toFixed(0)}% vs yesterday
+                </span>
+              )}
+            </div>
+          </div>
+        ))}
       </div>
 
       {statsRes.error ? (
-        <div className="card flex items-start gap-3 border-amber-200 bg-amber-50 text-sm text-amber-800">
+        <div className="card card-pad flex items-start gap-3 border-amber-200 bg-amber-50 text-sm text-amber-900">
           <AlertTriangle size={18} className="mt-0.5 shrink-0" />
           <div>
-            Charts need one more database step. Run <code className="font-mono">supabase/002_dashboard.sql</code> in the
-            Supabase SQL Editor, then refresh.
+            Analytics need one more database step. Run <code className="font-mono">supabase/002_dashboard.sql</code> in the
+            Supabase SQL Editor, then refresh this page.
           </div>
         </div>
       ) : (
         <>
-          {isAdmin && (
-            <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-              <Stat icon={IndianRupee} label={`Total, ${rangeLabel}`} value={inr(totals.net)} sub={`${totals.bills} bills`} />
-              <Stat icon={Building2} tone="blue" label="Clinic share" value={inr(totals.clinic_share)} />
-              <Stat icon={HandCoins} tone="orange" label="Payable to partners" value={inr(totals.partner)} />
-              <Stat icon={Users} tone="violet" label="Patients" value={String(stats.patients_total)} sub={`${stats.patients_new} new`} />
-            </section>
-          )}
+          <section className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+            <Kpi icon={IndianRupee} label="Revenue" value={inr0(totals.net)} delta={delta(totals.net, sumRows(prev, 'net'))} sub={`vs previous ${days}d`} />
+            {isAdmin ? (
+              <>
+                <Kpi icon={Building2} label="Clinic share" value={inr0(totals.clinic_share)} delta={delta(totals.clinic_share, sumRows(prev, 'clinic_share'))} sub={`vs previous ${days}d`} />
+                <Kpi icon={HandCoins} label="Payable to partners" value={inr0(totals.partner)} sub={rangeText} />
+              </>
+            ) : (
+              <>
+                <Kpi icon={ReceiptText} label="Bills" value={String(totals.bills ?? 0)} delta={delta(totals.bills, sumRows(prev, 'invoice_count'))} sub={`vs previous ${days}d`} />
+                <Kpi icon={Clock3} label="Unpaid (due)" value={inr0(totals.due)} sub={rangeText} />
+              </>
+            )}
+            <Kpi icon={Users} label="Patients" value={Number(stats.patients_total).toLocaleString('en-IN')} sub={`${stats.patients_new} new · ${rangeText.toLowerCase()}`} />
+          </section>
 
           <section className="grid gap-4 lg:grid-cols-3">
             <div className="card lg:col-span-2">
-              <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+              <div className="card-head">
                 <div>
-                  <h3 className="font-semibold text-slate-900">Daily billing</h3>
-                  <p className="text-xs text-slate-500">{isAdmin ? 'By department' : DEPT_LABEL[myDept ?? 'clinic']}, after discount</p>
+                  <div className="card-title">Daily revenue</div>
+                  <div className="card-sub">{isAdmin ? 'By department' : DEPT_LABEL[myDept ?? 'clinic']} · after discounts</div>
                 </div>
-                <div className="flex flex-wrap gap-3 text-xs">
-                  {deptTotals.map(({ d, v }) => (
-                    <span key={d} className="flex items-center gap-1.5 text-slate-600">
-                      <span className="h-2.5 w-2.5 rounded-sm" style={{ background: DEPT_COLOR[d] }} />
-                      {DEPT_LABEL[d]} <span className="font-semibold text-slate-900">{inr(v)}</span>
-                    </span>
-                  ))}
-                </div>
+                {depts.length > 1 && (
+                  <div className="hidden flex-wrap gap-4 text-xs text-slate-600 sm:flex">
+                    {depts.map((d) => (
+                      <span key={d} className="flex items-center gap-1.5">
+                        <span className="h-2.5 w-2.5 rounded-sm" style={{ background: DEPT_COLOR[d] }} />
+                        {DEPT_LABEL[d]}
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
-              <RevenueChart data={daily} depts={depts} />
+              <div className="px-3 pb-3 pt-4 md:px-4">
+                <RevenueChart data={daily} depts={depts} />
+              </div>
             </div>
 
             <div className="card">
-              <h3 className="font-semibold text-slate-900">Payment modes</h3>
-              <p className="mb-4 text-xs text-slate-500">{rangeLabel}</p>
-              {payments.length ? <HBarList items={payments} /> : <p className="text-sm text-slate-500">No bills yet.</p>}
+              <div className="card-head">
+                <div>
+                  <div className="card-title">{isAdmin ? 'Revenue mix' : 'Payment modes'}</div>
+                  <div className="card-sub">{rangeText}</div>
+                </div>
+              </div>
+              <div className="space-y-6 p-5">
+                {isAdmin && <HBarList items={mix} />}
+                {isAdmin && <div className="border-t border-slate-100" />}
+                {isAdmin && <div className="-mb-2 text-xs font-medium text-slate-500">Payment modes</div>}
+                {payments.length ? <HBarList items={payments} /> : <p className="text-sm text-slate-500">No bills yet.</p>}
+              </div>
             </div>
           </section>
 
           <section className="grid gap-4 lg:grid-cols-3">
             {isAdmin && (
               <div className="card lg:col-span-2">
-                <h3 className="font-semibold text-slate-900">Clinic share trend</h3>
-                <p className="mb-3 text-xs text-slate-500">Your earnings per day across all departments</p>
-                <ShareTrendChart data={daily} />
+                <div className="card-head">
+                  <div>
+                    <div className="card-title">Clinic share trend</div>
+                    <div className="card-sub">Your earnings per day, all departments</div>
+                  </div>
+                  <span className="text-sm font-semibold tabular text-slate-900">{inr0(totals.clinic_share)}</span>
+                </div>
+                <div className="px-3 pb-3 pt-4 md:px-4">
+                  <ShareTrendChart data={daily} />
+                </div>
               </div>
             )}
             <div className={`card ${isAdmin ? '' : 'lg:col-span-3'}`}>
-              <h3 className="font-semibold text-slate-900">Top services & items</h3>
-              <p className="mb-4 text-xs text-slate-500">By amount, {rangeLabel}</p>
-              {top.length ? <HBarList items={top} /> : <p className="text-sm text-slate-500">No bills yet.</p>}
+              <div className="card-head">
+                <div>
+                  <div className="card-title">Top services & items</div>
+                  <div className="card-sub">By revenue · {rangeText.toLowerCase()}</div>
+                </div>
+              </div>
+              <div className="p-5">{top.length ? <HBarList items={top} /> : <p className="text-sm text-slate-500">No bills yet.</p>}</div>
             </div>
           </section>
         </>
       )}
 
-      <section className="grid gap-4 lg:grid-cols-2">
-        <div className="card !p-0">
-          <div className="flex items-center justify-between px-5 pb-2 pt-4">
-            <h3 className="font-semibold text-slate-900">Recent bills</h3>
-            <Link href="/billing" className="flex items-center text-sm font-medium text-brand-700 hover:underline">
-              All <ChevronRight size={16} />
+      <section className={`grid gap-4 ${canScans ? 'xl:grid-cols-5' : ''}`}>
+        <div className={`card overflow-hidden ${canScans ? 'xl:col-span-3' : ''}`}>
+          <div className="card-head">
+            <div className="card-title">Recent bills</div>
+            <Link href="/billing" className="btn-subtle btn-sm -mr-2">
+              View all <ArrowRight size={14} />
             </Link>
           </div>
           {!recent.data?.length ? (
-            <p className="px-5 pb-5 text-sm text-slate-500">No bills yet.</p>
+            <Empty icon={ReceiptText} title="No bills yet" text="Bills you create will appear here." />
           ) : (
-            <ul className="divide-y divide-slate-100 pb-2">
-              {recent.data.map((i: any) => (
-                <li key={i.id}>
-                  <Link href={`/billing/${i.id}`} className="list-row !px-5">
-                    <div className="flex min-w-0 items-center gap-3">
-                      <span className="h-8 w-1.5 shrink-0 rounded-full" style={{ background: DEPT_COLOR[i.department] }} />
-                      <div className="min-w-0">
-                        <div className="truncate font-medium text-slate-800">{i.patients?.name}</div>
-                        <div className="text-xs text-slate-500">
-                          {DEPT_LABEL[i.department]} · {fmtDateTime(i.created_at)}
+            <div className="overflow-x-auto">
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>Patient</th>
+                    <th className="max-sm:hidden">Department</th>
+                    <th className="max-md:hidden">Status</th>
+                    <th className="num">Amount</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {recent.data.map((i: any) => (
+                    <RowLink key={i.id} href={`/billing/${i.id}`}>
+                      <td>
+                        <div className="flex items-center gap-3">
+                          <Avatar name={i.patients?.name ?? '?'} size={32} />
+                          <div className="min-w-0">
+                            <div className="truncate font-medium text-slate-900">{i.patients?.name}</div>
+                            <div className="text-xs text-slate-500">
+                              {i.invoice_no} · {fmtDate(i.created_at) === fmtDate(new Date()) ? fmtTime(i.created_at) : fmtDate(i.created_at)}
+                            </div>
+                          </div>
                         </div>
-                      </div>
-                    </div>
-                    <div className="text-right">
-                      <div className={`font-semibold ${i.status === 'cancelled' ? 'text-slate-400 line-through' : 'text-slate-900'}`}>
+                      </td>
+                      <td className="max-sm:hidden">
+                        <DeptBadge dept={i.department} />
+                      </td>
+                      <td className="max-md:hidden">
+                        <StatusBadge status={i.status} />
+                      </td>
+                      <td className={`num font-medium ${i.status === 'cancelled' ? 'text-slate-400 line-through' : 'text-slate-900'}`}>
                         {inr(i.total)}
-                      </div>
-                      {i.status === 'pending' && <span className="badge bg-amber-100 text-amber-700">Due</span>}
-                    </div>
-                  </Link>
-                </li>
-              ))}
-            </ul>
+                      </td>
+                    </RowLink>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </div>
 
         {canScans && (
-          <div className="card">
-            <div className="mb-2 flex items-center justify-between">
-              <h3 className="flex items-center gap-2 font-semibold text-slate-900">
-                Scan reports <span className="badge bg-emerald-100 text-emerald-700">● live</span>
-              </h3>
-              <Link href="/reports" className="flex items-center text-sm font-medium text-brand-700 hover:underline">
-                All <ChevronRight size={16} />
+          <div className="card overflow-hidden xl:col-span-2">
+            <div className="card-head">
+              <div className="flex items-center gap-2">
+                <span className="card-title">Scan reports</span>
+                <span className="flex items-center gap-1.5 text-xs font-medium text-emerald-600">
+                  <span className="relative flex h-2 w-2">
+                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" />
+                    <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+                  </span>
+                  Live
+                </span>
+              </div>
+              <Link href="/reports" className="btn-subtle btn-sm -mr-2">
+                View all <ArrowRight size={14} />
               </Link>
             </div>
-            <LiveReports limit={5} canReview={isAdmin} />
+            <LiveReports limit={5} canReview={isAdmin} compact />
           </div>
         )}
       </section>

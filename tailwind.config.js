@@ -15,7 +15,16 @@ module.exports = {
           700: '#0d6f66',
           800: '#0e5953',
           900: '#0f4a45',
+          950: '#082c29',
         },
+      },
+      keyframes: {
+        in: { from: { opacity: '0', transform: 'translateY(6px) scale(0.98)' }, to: { opacity: '1', transform: 'none' } },
+        fade: { from: { opacity: '0' }, to: { opacity: '1' } },
+      },
+      animation: {
+        in: 'in 160ms ease-out',
+        fade: 'fade 200ms ease-out',
       },
     },
   },
