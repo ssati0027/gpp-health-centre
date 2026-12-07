@@ -121,7 +121,7 @@ export function DefaultShareButton({ code, pct, action }: { code: string; pct: n
   return (
     <Modal
       title={`${LABEL[code]} default share`}
-      description="Applies to new bills for services that don't have their own percentage."
+      description="Used for every new daily entry from this section."
       trigger={(open) => (
         <button type="button" onClick={open} className="btn-ghost btn-sm">
           <Pencil size={13} /> Change
@@ -139,7 +139,7 @@ export function DefaultShareButton({ code, pct, action }: { code: string; pct: n
             <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-slate-400">%</span>
           </div>
           <p className="hint">
-            The clinic’s share of each {LABEL[code]} bill. The {LABEL[code].toLowerCase()} collects the full amount and owes the clinic this %. Existing bills keep the % they were saved with.
+            The clinic’s share of the {LABEL[code].toLowerCase()}’s daily income. They collect the full amount and owe the clinic this %. Days already entered keep their old % unless you re-apply it.
           </p>
           <div className="mt-6 flex justify-end gap-2">
             <button type="button" onClick={close} className="btn-ghost">
@@ -156,10 +156,10 @@ export function DefaultShareButton({ code, pct, action }: { code: string; pct: n
 }
 
 const ROLES = [
-  { k: 'pharmacy', l: 'Pharmacy', d: 'Pharmacy bills only' },
-  { k: 'scan', l: 'Scan Centre', d: 'Scan bills and report uploads' },
-  { k: 'staff', l: 'Clinic staff', d: 'Patients and clinic bills' },
-  { k: 'admin', l: 'Doctor (Admin)', d: 'Full access, including notes and money' },
+  { k: 'pharmacy', l: 'Pharmacy', d: 'Enters pharmacy daily income' },
+  { k: 'scan', l: 'Scan Centre', d: 'Enters scan centre daily income' },
+  { k: 'staff', l: 'Clinic staff', d: 'Enters clinic daily income' },
+  { k: 'admin', l: 'Doctor (Admin)', d: 'Everything, including settlements' },
 ];
 
 export function CreateUserButton({ action }: { action: (fd: FormData) => void }) {
@@ -333,6 +333,40 @@ export function RecordPaymentButton({
             <SubmitButton pendingText="Saving…">
               <Save size={16} /> Save payment
             </SubmitButton>
+          </div>
+        </form>
+      )}
+    </Modal>
+  );
+}
+
+export function ReapplyShareButton({ code, pct, action }: { code: 'pharmacy' | 'scan'; pct: number; action: (fd: FormData) => void }) {
+  const monthStart = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }).slice(0, 8) + '01';
+  return (
+    <Modal
+      title={`Apply ${pct}% to past ${LABEL[code]} days`}
+      description="Use this if the % was set late or entered wrongly. Days from the chosen date are recalculated."
+      trigger={(open) => (
+        <button type="button" onClick={open} className="btn-subtle btn-sm">
+          Apply to past days
+        </button>
+      )}
+    >
+      {(close) => (
+        <form action={action}>
+          <input type="hidden" name="code" value={code} />
+          <label className="label" htmlFor="ra-from">
+            Recalculate from
+          </label>
+          <input id="ra-from" name="from" type="date" defaultValue={monthStart} required className="input" />
+          <p className="hint">
+            Every {LABEL[code]} day from this date onwards will use {pct}%. Their balance on the Settlements page changes to match.
+          </p>
+          <div className="mt-6 flex justify-end gap-2">
+            <button type="button" onClick={close} className="btn-ghost">
+              Cancel
+            </button>
+            <SubmitButton pendingText="Updating…">Apply {pct}%</SubmitButton>
           </div>
         </form>
       )}

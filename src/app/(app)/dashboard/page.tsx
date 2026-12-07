@@ -1,34 +1,15 @@
 import Link from 'next/link';
-import {
-  IndianRupee,
-  Building2,
-  HandCoins,
-  Users,
-  ReceiptText,
-  ArrowRight,
-  AlertTriangle,
-  ScanLine,
-  CalendarDays,
-} from 'lucide-react';
+import { IndianRupee, CalendarRange, Building2, HandCoins, ArrowRight, AlertTriangle, Plus, CheckCircle2, CircleDashed } from 'lucide-react';
 import { getSession, DEPT_LABEL, deptForRole } from '@/lib/auth';
-import { inr, inr0, fmtTime, fmtDate, istToday, addDays } from '@/lib/format';
-import { PageHeader, Kpi, StatusBadge, DeptBadge, Avatar, Empty } from '@/components/ui';
-import { RowLink } from '@/components/client-ui';
-import LiveReports from '@/components/LiveReports';
-import { RevenueChart, ShareTrendChart, HBarList } from '@/components/DashboardCharts';
+import { inr0, istToday, addDays } from '@/lib/format';
+import { PageHeader, Kpi } from '@/components/ui';
+import { DailyChart, HBarList } from '@/components/DashboardCharts';
 import { DEPT_COLOR } from '@/lib/colors';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Dashboard' };
 
-const RANGES = [
-  { key: '7', label: '7 days' },
-  { key: '30', label: '30 days' },
-  { key: '90', label: '90 days' },
-];
-const PAY_LABEL: Record<string, string> = { cash: 'Cash', upi: 'UPI', card: 'Card', due: 'Due (unpaid)' };
-
-const sumRows = (rows: any[], k: string) => rows.reduce((a, r) => a + Number(r[k] ?? 0), 0);
+const sum = (rows: any[], k: string) => rows.reduce((a, r) => a + Number(r[k] ?? 0), 0);
 const delta = (cur: number, prev: number) => (prev > 0 ? ((cur - prev) / prev) * 100 : null);
 
 function greeting() {
@@ -36,273 +17,195 @@ function greeting() {
   return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
 }
 
-export default async function Dashboard({ searchParams }: { searchParams: Promise<{ range?: string }> }) {
-  const { range } = await searchParams;
-  const days = RANGES.some((r) => r.key === range) ? Number(range) : 30;
+/** Same day-of-month in an earlier month, clamped to that month's length */
+function sameDayIn(year: number, month0: number, day: number) {
+  const last = new Date(Date.UTC(year, month0 + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(year, month0, Math.min(day, last))).toISOString().slice(0, 10);
+}
+
+export default async function Dashboard() {
   const { supabase, profile } = await getSession();
   const isAdmin = profile.role === 'admin';
-  const canScans = isAdmin || profile.role === 'scan';
-  const today = istToday();
-  const from = addDays(today, -(days - 1));
-  const prevTo = addDays(from, -1);
-  const prevFrom = addDays(prevTo, -(days - 1));
+  const own = deptForRole(profile.role);
+  const depts = isAdmin ? ['clinic', 'pharmacy', 'scan'] : own ? [own] : [];
 
-  const [statsRes, prevRes, todayRes, yestRes, recent, balRes] = await Promise.all([
-    supabase.rpc('dashboard_stats', { p_from: from, p_to: today }),
-    supabase.rpc('settlement_departments', { p_from: prevFrom, p_to: prevTo }),
-    supabase.rpc('settlement_departments', { p_from: today, p_to: today }),
-    supabase.rpc('settlement_departments', { p_from: addDays(today, -1), p_to: addDays(today, -1) }),
-    supabase
-      .from('invoices')
-      .select('id, invoice_no, department, total, status, payment_mode, created_at, patients(name, uhid)')
-      .order('created_at', { ascending: false })
-      .limit(7),
+  const today = istToday();
+  const [y, m, d] = today.split('-').map(Number);
+  const monthStart = today.slice(0, 8) + '01';
+  const prevMonthStart = new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 10);
+  const prevMonthSame = sameDayIn(y, m - 2, d);
+  const yearStart = `${y}-01-01`;
+  const prevYearStart = `${y - 1}-01-01`;
+  const prevYearSame = sameDayIn(y - 1, m - 1, d);
+
+  const [todayRes, mtd, pmtd, ytd, pytd, last30, bal] = await Promise.all([
+    supabase.from('daily_entries').select('department, cash, upi, card, total, clinic_share_amount').eq('entry_date', today),
+    supabase.rpc('income_summary', { p_from: monthStart, p_to: today }),
+    supabase.rpc('income_summary', { p_from: prevMonthStart, p_to: prevMonthSame }),
+    supabase.rpc('income_summary', { p_from: yearStart, p_to: today }),
+    supabase.rpc('income_summary', { p_from: prevYearStart, p_to: prevYearSame }),
+    supabase.from('daily_entries').select('entry_date, department, total').gte('entry_date', addDays(today, -29)).lte('entry_date', today),
     supabase.rpc('partner_balances'),
   ]);
-  const balances = (balRes.data ?? []) as any[];
-  const owed = balRes.error ? null : balances.reduce((a, b) => a + Math.max(0, Number(b.outstanding)), 0);
+
+  const firstName = profile.full_name.match(/^dr\.?\s/i) ? profile.full_name.split(' ').slice(0, 2).join(' ') : profile.full_name.split(' ')[0];
+
+  if (todayRes.error) {
+    return (
+      <div>
+        <PageHeader title={`${greeting()}, ${firstName}`} />
+        <div className="card card-pad flex items-start gap-3 border-amber-200 bg-amber-50 text-sm text-amber-900">
+          <AlertTriangle size={18} className="mt-0.5 shrink-0" />
+          <div>
+            One database step is needed: run <code className="font-mono">supabase/005_daily_income.sql</code> in the Supabase SQL Editor, then refresh.
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const todayRows = (todayRes.data ?? []) as any[];
+  const M = (mtd.data ?? []) as any[];
+  const Y = (ytd.data ?? []) as any[];
+  const balances = (bal.data ?? []) as any[];
+  const owed = balances.reduce((a, b) => a + Math.max(0, Number(b.outstanding)), 0);
   const owedSub = balances
     .filter((b) => Number(b.outstanding) > 0.009)
     .map((b) => `${DEPT_LABEL[b.department]} ${inr0(b.outstanding)}`)
     .join(' · ');
 
-  const stats: any = statsRes.data;
-  const prev = (prevRes.data ?? []) as any[];
-  const todayRows = (todayRes.data ?? []) as any[];
-  const yest = (yestRes.data ?? []) as any[];
-  const todayNet = sumRows(todayRows, 'net');
-
-  const myDept = deptForRole(profile.role);
-  const depts = isAdmin ? ['clinic', 'pharmacy', 'scan'] : myDept ? [myDept] : [];
-  const daily = ((stats?.daily ?? []) as any[]).map((d) => ({
-    day: d.day,
-    clinic: Number(d.clinic),
-    pharmacy: Number(d.pharmacy),
-    scan: Number(d.scan),
-    clinic_share: Number(d.clinic_share),
-  }));
-  const totals = stats?.totals ?? {};
-  const payments = ((stats?.payments ?? []) as any[])
-    .map((p) => ({ name: PAY_LABEL[p.mode] ?? p.mode, amount: Number(p.amount), note: `${p.count}` }))
-    .sort((a, b) => b.amount - a.amount);
-  const top = ((stats?.top_items ?? []) as any[]).map((t) => ({ name: t.name, amount: Number(t.amount), note: `×${Number(t.qty)}` }));
-  const mix = depts.map((d) => ({ name: DEPT_LABEL[d], amount: daily.reduce((s, x) => s + ((x as any)[d] || 0), 0), color: DEPT_COLOR[d] }));
-  const rangeText = `Last ${days} days`;
-  const firstName = profile.full_name.replace(/^(dr\.?\s+)/i, 'Dr ').split(' ').slice(0, profile.full_name.match(/^dr/i) ? 2 : 1).join(' ');
+  const monthName = new Date(today + 'T00:00:00').toLocaleDateString('en-IN', { month: 'long' });
+  const daily = Array.from({ length: 30 }, (_, i) => {
+    const day = addDays(today, i - 29);
+    const row: any = { day };
+    depts.forEach((dep) => {
+      row[dep] = Number(((last30.data ?? []) as any[]).find((r) => r.entry_date === day && r.department === dep)?.total ?? 0);
+    });
+    return row;
+  });
+  const mix = depts.map((dep) => ({ name: DEPT_LABEL[dep], amount: Number(M.find((r) => r.department === dep)?.total ?? 0), color: DEPT_COLOR[dep] }));
+  const modes = [
+    { name: 'UPI', amount: sum(M, 'upi') },
+    { name: 'Cash', amount: sum(M, 'cash') },
+    { name: 'Card', amount: sum(M, 'card') },
+  ].sort((a, b) => b.amount - a.amount);
+  const missing = depts.filter((dep) => !todayRows.find((r) => r.department === dep));
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title={`${greeting()}, ${firstName}`}
-        subtitle={
-          <span className="inline-flex items-center gap-1.5">
-            <CalendarDays size={14} />
-            {new Date().toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
-          </span>
-        }
-      >
-        <div className="seg">
-          {RANGES.map((r) => (
-            <Link key={r.key} href={`/dashboard?range=${r.key}`} scroll={false} className={Number(r.key) === days ? 'on' : ''}>
-              {r.label}
-            </Link>
-          ))}
-        </div>
+      <PageHeader title={`${greeting()}, ${firstName}`} subtitle={isAdmin ? 'Income across the clinic, pharmacy and scan centre.' : `${DEPT_LABEL[own ?? 'clinic']} income at a glance.`}>
+        <Link href="/reports" className="btn-ghost btn-sm">
+          Year report <ArrowRight size={14} />
+        </Link>
       </PageHeader>
 
-      {/* Today strip */}
-      <div className="card flex flex-wrap items-stretch divide-slate-100 max-md:divide-y md:divide-x">
-        {[
-          { label: 'Billed today', value: inr0(todayNet), d: delta(todayNet, sumRows(yest, 'net')) },
-          { label: 'Bills today', value: String(sumRows(todayRows, 'invoice_count')), d: null },
-          ...(isAdmin
-            ? [
-                { label: 'Clinic earnings today', value: inr0(sumRows(todayRows, 'clinic_share')), d: null },
-                { label: 'Collected by partners today', value: inr0(sumRows(todayRows.filter((r) => r.department !== 'clinic'), 'net')), d: null },
-              ]
-            : []),
-        ].map((x) => (
-          <div key={x.label} className="min-w-[50%] flex-1 px-4 py-3 md:min-w-0">
-            <div className="truncate text-xs font-medium text-slate-500">{x.label}</div>
-            <div className="mt-0.5 flex items-baseline gap-2">
-              <span className="text-lg font-semibold tabular text-slate-900">{x.value}</span>
-              {x.d != null && Math.abs(x.d) >= 1 && (
-                <span className={`text-xs font-medium ${x.d >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
-                  {x.d >= 0 ? '↑' : '↓'} {Math.abs(x.d).toFixed(0)}% vs yesterday
-                </span>
-              )}
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {statsRes.error ? (
-        <div className="card card-pad flex items-start gap-3 border-amber-200 bg-amber-50 text-sm text-amber-900">
-          <AlertTriangle size={18} className="mt-0.5 shrink-0" />
-          <div>
-            Analytics need one more database step. Run <code className="font-mono">supabase/002_dashboard.sql</code> in the
-            Supabase SQL Editor, then refresh this page.
-          </div>
-        </div>
-      ) : (
-        <>
-          <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <Kpi icon={IndianRupee} label="Revenue" value={inr0(totals.net)} delta={delta(totals.net, sumRows(prev, 'net'))} sub={delta(totals.net, sumRows(prev, 'net')) != null ? `vs previous ${days} days` : rangeText} />
-            {isAdmin ? (
-              <>
-                <Kpi icon={Building2} label="Clinic earnings" value={inr0(totals.clinic_share)} delta={delta(totals.clinic_share, sumRows(prev, 'clinic_share'))} sub={delta(totals.clinic_share, sumRows(prev, 'clinic_share')) != null ? `vs previous ${days} days` : rangeText} />
-                <Link href="/settlements" className="block transition hover:-translate-y-0.5">
-                  <Kpi icon={HandCoins} label="Due from partners" value={owed == null ? '—' : inr0(owed)} sub={owed == null ? 'Run 003 SQL to track' : owedSub || 'All settled'} />
-                </Link>
-              </>
-            ) : (
-              <>
-                <Kpi icon={ReceiptText} label="Bills" value={String(totals.bills ?? 0)} delta={delta(totals.bills, sumRows(prev, 'invoice_count'))} sub={delta(totals.bills, sumRows(prev, 'invoice_count')) != null ? `vs previous ${days} days` : rangeText} />
-                <Kpi icon={HandCoins} label="Share owed to clinic" value={owed == null ? '—' : inr0(owed)} sub="Balance to hand over" />
-              </>
-            )}
-            <Kpi icon={Users} label="Patients" value={Number(stats.patients_total).toLocaleString('en-IN')} sub={`${stats.patients_new} new · ${rangeText.toLowerCase()}`} />
-          </section>
-
-          <section className="grid gap-4 lg:grid-cols-3">
-            <div className="card lg:col-span-2">
-              <div className="card-head">
-                <div>
-                  <div className="card-title">Daily revenue</div>
-                  <div className="card-sub">{isAdmin ? 'By department' : DEPT_LABEL[myDept ?? 'clinic']} · after discounts</div>
-                </div>
-                {depts.length > 1 && (
-                  <div className="hidden flex-wrap gap-4 text-xs text-slate-600 sm:flex">
-                    {depts.map((d) => (
-                      <span key={d} className="flex items-center gap-1.5">
-                        <span className="h-2.5 w-2.5 rounded-sm" style={{ background: DEPT_COLOR[d] }} />
-                        {DEPT_LABEL[d]}
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </div>
-              <div className="px-3 pb-3 pt-4 md:px-4">
-                <RevenueChart data={daily} depts={depts} />
-              </div>
-            </div>
-
-            <div className="card">
-              <div className="card-head">
-                <div>
-                  <div className="card-title">{isAdmin ? 'Revenue mix' : 'Payment modes'}</div>
-                  <div className="card-sub">{rangeText}</div>
-                </div>
-              </div>
-              <div className="space-y-6 p-5">
-                {isAdmin && <HBarList items={mix} />}
-                {isAdmin && <div className="border-t border-slate-100" />}
-                {isAdmin && <div className="-mb-2 text-xs font-medium text-slate-500">Payment modes</div>}
-                {payments.length ? <HBarList items={payments} /> : <p className="text-sm text-slate-500">No bills yet.</p>}
-              </div>
-            </div>
-          </section>
-
-          <section className="grid gap-4 lg:grid-cols-3">
-            {isAdmin && (
-              <div className="card lg:col-span-2">
-                <div className="card-head">
-                  <div>
-                    <div className="card-title">Clinic share trend</div>
-                    <div className="card-sub">Your earnings per day, all departments</div>
-                  </div>
-                  <span className="text-sm font-semibold tabular text-slate-900">{inr0(totals.clinic_share)}</span>
-                </div>
-                <div className="px-3 pb-3 pt-4 md:px-4">
-                  <ShareTrendChart data={daily} />
-                </div>
-              </div>
-            )}
-            <div className={`card ${isAdmin ? '' : 'lg:col-span-3'}`}>
-              <div className="card-head">
-                <div>
-                  <div className="card-title">Top services & items</div>
-                  <div className="card-sub">By revenue · {rangeText.toLowerCase()}</div>
-                </div>
-              </div>
-              <div className="p-5">{top.length ? <HBarList items={top} /> : <p className="text-sm text-slate-500">No bills yet.</p>}</div>
-            </div>
-          </section>
-        </>
-      )}
-
-      <section className={`grid gap-4 ${canScans ? 'xl:grid-cols-5' : ''}`}>
-        <div className={`card overflow-hidden ${canScans ? 'xl:col-span-3' : ''}`}>
-          <div className="card-head">
-            <div className="card-title">Recent bills</div>
-            <Link href="/billing" className="btn-subtle btn-sm -mr-2">
-              View all <ArrowRight size={14} />
+      {/* Today */}
+      <section className="card overflow-hidden">
+        <div className="card-head">
+          <div className="card-title">Today</div>
+          {missing.length > 0 ? (
+            <Link href="/entry" className="btn-primary btn-sm">
+              <Plus size={14} /> Enter {missing.length === depts.length ? 'today’s income' : missing.map((x) => DEPT_LABEL[x]).join(', ')}
             </Link>
-          </div>
-          {!recent.data?.length ? (
-            <Empty icon={ReceiptText} title="No bills yet" text="Bills you create will appear here." />
           ) : (
-            <div className="overflow-x-auto">
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>Patient</th>
-                    <th className="max-sm:hidden">Department</th>
-                    <th className="max-md:hidden">Status</th>
-                    <th className="num">Amount</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {recent.data.map((i: any) => (
-                    <RowLink key={i.id} href={`/billing/${i.id}`}>
-                      <td>
-                        <div className="flex items-center gap-3">
-                          <Avatar name={i.patients?.name ?? '?'} size={32} />
-                          <div className="min-w-0">
-                            <div className="truncate font-medium text-slate-900">{i.patients?.name}</div>
-                            <div className="text-xs text-slate-500">
-                              {i.invoice_no} · {fmtDate(i.created_at) === fmtDate(new Date()) ? fmtTime(i.created_at) : fmtDate(i.created_at)}
-                            </div>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="max-sm:hidden">
-                        <DeptBadge dept={i.department} />
-                      </td>
-                      <td className="max-md:hidden">
-                        <StatusBadge status={i.status} />
-                      </td>
-                      <td className={`num font-medium ${i.status === 'cancelled' ? 'text-slate-400 line-through' : 'text-slate-900'}`}>
-                        {inr(i.total)}
-                      </td>
-                    </RowLink>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-600">
+              <CheckCircle2 size={14} /> All entered
+            </span>
           )}
         </div>
-
-        {canScans && (
-          <div className="card overflow-hidden xl:col-span-2">
-            <div className="card-head">
-              <div className="flex items-center gap-2">
-                <span className="card-title">Scan reports</span>
-                <span className="flex items-center gap-1.5 text-xs font-medium text-emerald-600">
-                  <span className="relative flex h-2 w-2">
-                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" />
-                    <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
-                  </span>
-                  Live
-                </span>
-              </div>
-              <Link href="/reports" className="btn-subtle btn-sm -mr-2">
-                View all <ArrowRight size={14} />
+        <div className={`grid divide-slate-100 max-sm:divide-y sm:divide-x ${depts.length > 1 ? 'sm:grid-cols-4' : 'sm:grid-cols-2'}`}>
+          {depts.map((dep) => {
+            const r = todayRows.find((x) => x.department === dep);
+            return (
+              <Link key={dep} href="/entry" className="px-4 py-3 transition hover:bg-slate-50">
+                <div className="flex items-center gap-1.5 text-xs font-medium text-slate-500">
+                  <span className="h-2 w-2 rounded-sm" style={{ background: DEPT_COLOR[dep] }} />
+                  {DEPT_LABEL[dep]}
+                </div>
+                {r ? (
+                  <div className="mt-0.5 text-lg font-semibold tabular text-slate-900">{inr0(r.total)}</div>
+                ) : (
+                  <div className="mt-1 inline-flex items-center gap-1 text-sm text-amber-600">
+                    <CircleDashed size={14} /> Not entered
+                  </div>
+                )}
               </Link>
-            </div>
-            <LiveReports limit={5} canReview={isAdmin} compact />
+            );
+          })}
+          <div className="bg-slate-50/70 px-4 py-3">
+            <div className="text-xs font-medium text-slate-500">{isAdmin ? 'Clinic earnings today' : 'Clinic share today'}</div>
+            <div className="mt-0.5 text-lg font-semibold tabular text-brand-700">{inr0(sum(todayRows, 'clinic_share_amount'))}</div>
           </div>
+        </div>
+      </section>
+
+      {/* KPIs */}
+      <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Kpi
+          icon={IndianRupee}
+          label={`${monthName} so far`}
+          value={inr0(sum(M, 'total'))}
+          delta={delta(sum(M, 'total'), sum((pmtd.data ?? []) as any[], 'total'))}
+          sub="vs same days last month"
+        />
+        <Kpi
+          icon={CalendarRange}
+          label={`${y} so far`}
+          value={inr0(sum(Y, 'total'))}
+          delta={delta(sum(Y, 'total'), sum((pytd.data ?? []) as any[], 'total'))}
+          sub={`vs same period ${y - 1}`}
+        />
+        <Kpi icon={Building2} label={isAdmin ? `Clinic earnings, ${monthName}` : `Clinic share, ${monthName}`} value={inr0(sum(M, 'clinic_share'))} sub={isAdmin ? 'Clinic + partner shares' : 'Owed to the clinic'} />
+        {isAdmin ? (
+          <Link href="/settlements" className="block transition hover:-translate-y-0.5">
+            <Kpi icon={HandCoins} label="Due from partners" value={inr0(owed)} sub={owedSub || 'All settled'} />
+          </Link>
+        ) : (
+          <Kpi icon={HandCoins} label="Balance owed to clinic" value={inr0(owed)} sub="All time, after payments" />
         )}
+      </section>
+
+      <section className="grid gap-4 lg:grid-cols-3">
+        <div className="card lg:col-span-2">
+          <div className="card-head">
+            <div>
+              <div className="card-title">Last 30 days</div>
+              <div className="card-sub">Daily income{depts.length > 1 ? ' by section' : ''}</div>
+            </div>
+            {depts.length > 1 && (
+              <div className="hidden flex-wrap gap-4 text-xs text-slate-600 sm:flex">
+                {depts.map((dep) => (
+                  <span key={dep} className="flex items-center gap-1.5">
+                    <span className="h-2.5 w-2.5 rounded-sm" style={{ background: DEPT_COLOR[dep] }} />
+                    {DEPT_LABEL[dep]}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+          <div className="px-3 pb-3 pt-4 md:px-4">
+            <DailyChart data={daily} depts={depts} />
+          </div>
+        </div>
+
+        <div className="card">
+          <div className="card-head">
+            <div>
+              <div className="card-title">{monthName} breakdown</div>
+              <div className="card-sub">Month to date</div>
+            </div>
+          </div>
+          <div className="space-y-6 p-5">
+            {depts.length > 1 && (
+              <>
+                <HBarList items={mix} />
+                <div className="border-t border-slate-100" />
+              </>
+            )}
+            <div className="-mb-2 text-xs font-medium text-slate-500">How patients paid</div>
+            {sum(M, 'total') > 0 ? <HBarList items={modes} /> : <p className="text-sm text-slate-500">Nothing entered this month yet.</p>}
+          </div>
+        </div>
       </section>
     </div>
   );

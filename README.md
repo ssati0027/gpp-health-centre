@@ -2,33 +2,35 @@
 
 Next.js + Supabase. Works on phone and PC. Free to host on Vercel and Supabase free tier.
 
-## What each login can do
+## What it does
 
-| Login | Sees |
+Each section enters one total per day (cash, UPI and card). No patient details are stored.
+The doctor sees daily, monthly and yearly income, compares with last year, and exports to Excel.
+
+| Login | Can do |
 |---|---|
-| Doctor (admin) | Everything: patients, consultation notes, all bills, share breakdown, settlements, services and %, users, live scan reports |
-| Clinic staff | Patients, clinic bills (consultation, dressing, injection, etc.) |
-| Pharmacy | Patients (name and phone only), pharmacy bills only |
-| Scan centre | Patients, scan bills, upload scan reports |
+| Doctor (admin) | Everything: all sections' income, reports, settlements, share settings, users |
+| Clinic staff | Enter and view clinic income |
+| Pharmacy | Enter and view pharmacy income (today and up to 3 days back) |
+| Scan centre | Enter and view scan centre income (today and up to 3 days back) |
 
 Access is enforced in the database (Row Level Security), not just hidden in the screens.
 
 ## Profit sharing
 
-Set the **clinic share %** on the Services page: one default per department, and an optional override per service
-(e.g. X-Ray 30%, Ultrasound 25%). Each bill stores the % used, so old bills never change when you edit prices later.
-Discounts are spread across items before the share is calculated. The Settlements page shows, per date range, the
-clinic share earned from each partner. The pharmacy and scan centre collect payment from patients
-themselves; the doctor records each handover of the clinic share ("Record payment"), and the app shows
-the outstanding balance each partner owes.
+Set the clinic's % for the pharmacy and scan centre on the **Share settings** page. Each day's entry keeps the %
+used that day, so changing it later doesn't alter past days (use "Apply to past days" if you do want that).
+The pharmacy and scan centre collect from patients themselves; the doctor records each handover on
+**Settlements** ("Record payment") and the app shows what each partner still owes.
 
-## Setup (about 20 minutes)
+## Setup
 
 1. **Supabase**: create a free project at supabase.com.
-   - SQL Editor: paste and run `supabase/schema.sql`.
-   - SQL Editor: then run `supabase/002_dashboard.sql` (dashboard charts and speed indexes)
-     and `supabase/003_partner_payments.sql` (track shares handed over by pharmacy and scan centre)
-     and `supabase/004_prescriptions.sql` (prescription photo/PDF uploads, visible to the pharmacy).
+   - SQL Editor: run `supabase/schema.sql`, then `supabase/005_daily_income.sql`.
+   - Optional sample data: `supabase/demo_data.sql` adds 2 years of dummy entries; `supabase/demo_data_remove.sql`
+     removes only those (real entries are kept).
+   - Optional cleanup: `supabase/006_remove_patient_tables.sql` deletes the old patient, billing, scan report and
+     prescription tables and their data. It cannot be undone.
    - Authentication > Providers > Email: turn **off** "Allow new users to sign up".
 2. **First doctor login**:
    - Authentication > Users > Add user (email + password, tick Auto Confirm).
@@ -36,20 +38,14 @@ the outstanding balance each partner owes.
      `insert into profiles (id, full_name, email, role) values ('PASTE-UID', 'Dr Ravikeerti P Goudar', 'his@email.com', 'admin');`
 3. **Keys**: Project Settings > API. Copy the Project URL, the anon (or publishable) key and the service_role key.
 4. **Run locally**: copy `.env.example` to `.env.local`, fill the three values, then `npm install` and `npm run dev`.
-5. **Deploy**: push this folder to GitHub, import it in Vercel, add the same three environment variables, deploy.
-6. **In the app**: Services page, set prices and the clinic % for pharmacy and scan. Users page, create logins for
-   pharmacy, scan centre and staff.
-
-Partner percentages and all prices start at 0 on purpose. Nothing is assumed.
+5. **Deploy**: push to GitHub, import in Vercel, add the same three environment variables, deploy.
+6. **In the app**: Share settings, set the clinic % for pharmacy and scan centre. Users page, create logins.
 
 ## Notes
 
 - `SUPABASE_SERVICE_ROLE_KEY` must only be set on the server (Vercel env). Never put it in browser code.
-- Scan files are in a private bucket; the doctor opens them through short-lived links. Max 20 MB, PDF or image.
-- Live view: new scan uploads appear on the doctor's dashboard and Scan reports page without refreshing.
-- Free-tier limits: Supabase free projects pause after a week of no activity, and have 500 MB database and 1 GB file
-  storage. For real patient data, take regular backups and consider the paid tier. Indian health data is covered by
-  the DPDP Act, so keep logins private and deactivate staff who leave.
+- Free-tier limits: Supabase free projects pause after a week of no activity. Daily totals are tiny, so the
+  500 MB database holds many years of data.
 
 ## Speed
 

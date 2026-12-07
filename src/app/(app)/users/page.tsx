@@ -12,9 +12,9 @@ export const metadata = { title: 'Users & access' };
 const ROLE_TONE: Record<Role, Tone> = { admin: 'violet', staff: 'blue', pharmacy: 'orange', scan: 'teal' };
 const ACCESS: Record<Role, string> = {
   admin: 'Everything',
-  staff: 'Patients, clinic bills',
-  pharmacy: 'Patients, pharmacy bills',
-  scan: 'Patients, scan bills, reports',
+  staff: 'Clinic daily income',
+  pharmacy: 'Pharmacy daily income',
+  scan: 'Scan Centre daily income',
 };
 
 export default async function Users() {
@@ -101,7 +101,7 @@ export default async function Users() {
         </div>
         <div className="flex items-start gap-2.5 border-t border-slate-100 bg-slate-50/60 px-5 py-3.5 text-[13px] text-slate-500">
           <ShieldCheck size={16} className="mt-0.5 shrink-0 text-brand-600" />
-          When someone leaves, deactivate their login straight away. Patient data is health data under India’s DPDP Act.
+          When someone leaves, deactivate their login straight away. Each login can enter income only for its own section.
         </div>
       </div>
     </div>

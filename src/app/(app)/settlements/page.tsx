@@ -20,20 +20,18 @@ export default async function Settlements({ searchParams }: { searchParams: Prom
   const { from, to, preset } = resolveRange(sp, 'month');
   const back = `/settlements?from=${from}&to=${to}`;
 
-  const [deps, items, bal, pays] = await Promise.all([
-    supabase.rpc('settlement_departments', { p_from: from, p_to: to }),
-    supabase.rpc('settlement_items', { p_from: from, p_to: to }),
+  const [deps, bal, pays] = await Promise.all([
+    supabase.rpc('income_summary', { p_from: from, p_to: to }),
     supabase.rpc('partner_balances'),
     supabase.from('partner_payments').select('*').gte('paid_on', from).lte('paid_on', to).order('paid_on', { ascending: false }),
   ]);
   const rows = (deps.data ?? []) as any[];
-  const detail = (items.data ?? []) as any[];
   const balances = (bal.data ?? []) as any[];
   const payments = (pays.data ?? []) as any[];
   const ledgerReady = !bal.error && !pays.error;
 
   const get = (d: string) => rows.find((r) => r.department === d);
-  const totalNet = rows.reduce((s, r) => s + Number(r.net), 0);
+  const totalNet = rows.reduce((s, r) => s + Number(r.total), 0);
   const totalShare = rows.reduce((s, r) => s + Number(r.clinic_share), 0);
   const receivedIn = (d: string) => payments.filter((p) => p.department === d).reduce((s, p) => s + Number(p.amount), 0);
   const partners: ('pharmacy' | 'scan')[] = ['pharmacy', 'scan'];
@@ -51,7 +49,7 @@ export default async function Settlements({ searchParams }: { searchParams: Prom
         <div className="card card-pad mb-5 flex items-start gap-3 border-amber-200 bg-amber-50 text-sm text-amber-900">
           <AlertTriangle size={18} className="mt-0.5 shrink-0" />
           <div>
-            To track payments received from partners, run <code className="font-mono">supabase/003_partner_payments.sql</code> in the Supabase SQL
+            To track payments received from partners, run <code className="font-mono">supabase/005_daily_income.sql</code> in the Supabase SQL
             Editor, then refresh.
           </div>
         </div>
@@ -102,7 +100,7 @@ export default async function Settlements({ searchParams }: { searchParams: Prom
 
       {!rows.length && !payments.length ? (
         <div className="card">
-          <Empty icon={HandCoins} title="No bills or payments in this period" text="Choose another date range." />
+          <Empty icon={HandCoins} title="No income or payments in this period" text="Choose another date range." />
         </div>
       ) : (
         <>
@@ -128,7 +126,7 @@ export default async function Settlements({ searchParams }: { searchParams: Prom
                   </div>
                   <div className="mt-2 text-2xl font-semibold tabular tracking-tight text-slate-900">{inr0(share)}</div>
                   <div className="mt-1 text-xs text-slate-500">
-                    on {inr0(r?.net ?? 0)} they collected · {r?.invoice_count ?? 0} bills
+                    on {inr0(r?.total ?? 0)} they collected · {r?.days_entered ?? 0} days
                   </div>
                   {ledgerReady && (
                     <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-3 text-xs">
@@ -209,19 +207,21 @@ export default async function Settlements({ searchParams }: { searchParams: Prom
           {rows.length > 0 && (
             <section className="card mt-6 overflow-hidden">
               <div className="card-head">
-                <div className="card-title">Department summary</div>
-                <span className="text-xs text-slate-500">Each department collects its own bills</span>
+                <div className="card-title">Section summary</div>
+                <span className="text-xs text-slate-500">Each section collects its own income</span>
               </div>
               <div className="overflow-x-auto">
                 <table className="table">
                   <thead>
                     <tr>
-                      <th>Department</th>
-                      <th className="num">Bills</th>
-                      <th className="num max-md:hidden">Discount</th>
+                      <th>Section</th>
+                      <th className="num max-sm:hidden">Days</th>
+                      <th className="num max-lg:hidden">Cash</th>
+                      <th className="num max-lg:hidden">UPI</th>
+                      <th className="num max-lg:hidden">Card</th>
                       <th className="num">Collected</th>
                       <th className="num">Clinic share</th>
-                      <th className="num max-sm:hidden">Partner keeps</th>
+                      <th className="num max-sm:hidden">Section keeps</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -230,19 +230,23 @@ export default async function Settlements({ searchParams }: { searchParams: Prom
                         <td>
                           <DeptBadge dept={r.department} />
                         </td>
-                        <td className="num">{r.invoice_count}</td>
-                        <td className="num max-md:hidden text-slate-500">{Number(r.discount) ? `− ${inr(r.discount)}` : '—'}</td>
-                        <td className="num font-medium text-slate-900">{inr(r.net)}</td>
+                        <td className="num max-sm:hidden">{r.days_entered}</td>
+                        <td className="num max-lg:hidden text-slate-600">{inr(r.cash)}</td>
+                        <td className="num max-lg:hidden text-slate-600">{inr(r.upi)}</td>
+                        <td className="num max-lg:hidden text-slate-600">{inr(r.card)}</td>
+                        <td className="num font-medium text-slate-900">{inr(r.total)}</td>
                         <td className="num font-medium text-brand-700">{inr(r.clinic_share)}</td>
-                        <td className="num max-sm:hidden text-slate-600">{r.department === 'clinic' ? '—' : inr(r.partner_payable)}</td>
+                        <td className="num max-sm:hidden text-slate-600">{r.department === 'clinic' ? '—' : inr(r.partner_keeps)}</td>
                       </tr>
                     ))}
                   </tbody>
                   <tfoot>
                     <tr>
                       <td>Total</td>
-                      <td className="num">{rows.reduce((s, r) => s + Number(r.invoice_count), 0)}</td>
-                      <td className="num max-md:hidden">{inr(rows.reduce((s, r) => s + Number(r.discount), 0))}</td>
+                      <td className="num max-sm:hidden" />
+                      <td className="num max-lg:hidden">{inr(rows.reduce((s, r) => s + Number(r.cash), 0))}</td>
+                      <td className="num max-lg:hidden">{inr(rows.reduce((s, r) => s + Number(r.upi), 0))}</td>
+                      <td className="num max-lg:hidden">{inr(rows.reduce((s, r) => s + Number(r.card), 0))}</td>
                       <td className="num">{inr(totalNet)}</td>
                       <td className="num text-brand-700">{inr(totalShare)}</td>
                       <td className="num max-sm:hidden">{inr(totalNet - totalShare)}</td>
@@ -252,53 +256,6 @@ export default async function Settlements({ searchParams }: { searchParams: Prom
               </div>
             </section>
           )}
-
-          <div className="mt-6 grid items-start gap-6 lg:grid-cols-2">
-            {['clinic', 'pharmacy', 'scan'].map((d) => {
-              const list = detail.filter((x) => x.department === d);
-              if (!list.length) return null;
-              const net = list.reduce((s, x) => s + Number(x.net), 0);
-              const share = list.reduce((s, x) => s + Number(x.clinic_share), 0);
-              return (
-                <section key={d} className="card overflow-hidden break-inside-avoid">
-                  <div className="card-head">
-                    <div className="flex items-center gap-2">
-                      <span className="h-2.5 w-2.5 rounded-sm" style={{ background: DEPT_COLOR[d] }} />
-                      <span className="card-title">{DEPT_LABEL[d]}</span>
-                    </div>
-                    <span className="text-xs text-slate-500">item-wise</span>
-                  </div>
-                  <table className="table">
-                    <thead>
-                      <tr>
-                        <th>Item</th>
-                        <th className="num">Qty</th>
-                        <th className="num">Collected</th>
-                        <th className="num">Clinic</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {list.map((x, i) => (
-                        <tr key={i}>
-                          <td className="text-slate-800">{x.description}</td>
-                          <td className="num text-slate-500">{Number(x.qty)}</td>
-                          <td className="num">{inr0(x.net)}</td>
-                          <td className="num text-brand-700">{inr0(x.clinic_share)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                    <tfoot>
-                      <tr>
-                        <td colSpan={2}>Total</td>
-                        <td className="num">{inr0(net)}</td>
-                        <td className="num text-brand-700">{inr0(share)}</td>
-                      </tr>
-                    </tfoot>
-                  </table>
-                </section>
-              );
-            })}
-          </div>
         </>
       )}
     </div>

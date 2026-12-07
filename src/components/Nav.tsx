@@ -1,27 +1,24 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
-import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { usePathname } from 'next/navigation';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import {
   LayoutDashboard,
-  Users,
-  ReceiptIndianRupee,
-  ScanLine,
+  IndianRupee,
+  BarChart3,
   HandCoins,
-  Tags,
+  Percent,
   UserCog,
   Menu,
   X,
   LogOut,
   Stethoscope,
-  Search,
-  Bell,
   Plus,
+  CalendarDays,
   ChevronsUpDown,
   type LucideIcon,
 } from 'lucide-react';
-import { createClient } from '@/lib/supabase/client';
 import { Toaster } from './client-ui';
 
 type Role = 'admin' | 'staff' | 'pharmacy' | 'scan';
@@ -33,16 +30,15 @@ const GROUPS: { title: string; items: Item[] }[] = [
     title: 'Workspace',
     items: [
       { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, roles: ALL },
-      { href: '/patients', label: 'Patients', icon: Users, roles: ALL },
-      { href: '/billing', label: 'Billing', icon: ReceiptIndianRupee, roles: ALL },
-      { href: '/reports', label: 'Scan reports', icon: ScanLine, roles: ['admin', 'scan'] },
+      { href: '/entry', label: 'Daily income', icon: IndianRupee, roles: ALL },
+      { href: '/reports', label: 'Reports', icon: BarChart3, roles: ALL },
     ],
   },
   {
     title: 'Administration',
     items: [
       { href: '/settlements', label: 'Settlements', icon: HandCoins, roles: ['admin'] },
-      { href: '/services', label: 'Services & share', icon: Tags, roles: ['admin'] },
+      { href: '/services', label: 'Share settings', icon: Percent, roles: ['admin'] },
       { href: '/users', label: 'Users & access', icon: UserCog, roles: ['admin'] },
     ],
   },
@@ -59,7 +55,7 @@ function Brand() {
   );
 }
 
-function Links({ role, badge, onNavigate }: { role: Role; badge: number; onNavigate?: () => void }) {
+function Links({ role, onNavigate }: { role: Role; onNavigate?: () => void }) {
   const path = usePathname();
   return (
     <nav className="space-y-6">
@@ -84,9 +80,6 @@ function Links({ role, badge, onNavigate }: { role: Role; badge: number; onNavig
                   >
                     <Icon size={17} className={active ? 'text-brand-600' : 'text-slate-400 group-hover:text-slate-500'} />
                     <span className="flex-1">{i.label}</span>
-                    {i.href === '/reports' && badge > 0 && (
-                      <span className="rounded-full bg-brand-600 px-1.5 text-[11px] font-semibold leading-5 text-white">{badge}</span>
-                    )}
                   </Link>
                 );
               })}
@@ -139,61 +132,6 @@ function UserMenu({ name, roleLabel, signOut }: { name: string; roleLabel: strin
   );
 }
 
-function GlobalSearch() {
-  const router = useRouter();
-  const input = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    const k = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        input.current?.focus();
-      }
-    };
-    window.addEventListener('keydown', k);
-    return () => window.removeEventListener('keydown', k);
-  }, []);
-  return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        const q = input.current?.value.trim();
-        router.push(q ? `/patients?q=${encodeURIComponent(q)}` : '/patients');
-        input.current?.blur();
-      }}
-      className="relative w-full max-w-md"
-    >
-      <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-      <input
-        ref={input}
-        placeholder="Search patients by name, phone or ID…"
-        className="h-9 w-full rounded-lg border border-slate-200 bg-slate-50 pl-9 pr-14 text-sm outline-none transition placeholder:text-slate-400 focus:border-brand-500 focus:bg-white focus:ring-4 focus:ring-brand-500/10"
-      />
-      <span className="kbd pointer-events-none absolute right-2.5 top-1/2 hidden -translate-y-1/2 sm:inline">Ctrl K</span>
-    </form>
-  );
-}
-
-function useUnreviewed(enabled: boolean) {
-  const supabase = useMemo(() => createClient(), []);
-  const [n, setN] = useState(0);
-  useEffect(() => {
-    if (!enabled) return;
-    const load = async () => {
-      const { count } = await supabase.from('scan_reports').select('id', { count: 'exact', head: true }).eq('reviewed', false);
-      setN(count ?? 0);
-    };
-    load();
-    const ch = supabase
-      .channel('nav_unreviewed')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'scan_reports' }, load)
-      .subscribe();
-    return () => {
-      supabase.removeChannel(ch);
-    };
-  }, [enabled, supabase]);
-  return n;
-}
-
 export default function AppShell({
   role,
   name,
@@ -209,7 +147,6 @@ export default function AppShell({
 }) {
   const [open, setOpen] = useState(false);
   const path = usePathname();
-  const unreviewed = useUnreviewed(role === 'admin');
   useEffect(() => setOpen(false), [path]);
   useEffect(() => {
     document.body.style.overflow = open ? 'hidden' : '';
@@ -227,7 +164,7 @@ export default function AppShell({
           <Brand />
         </div>
         <div className="flex-1 overflow-y-auto px-3 py-4">
-          <Links role={role} badge={unreviewed} />
+          <Links role={role} />
         </div>
         <div className="border-t border-slate-100 p-3">
           <UserMenu name={name} roleLabel={roleLabel} signOut={signOut} />
@@ -242,25 +179,13 @@ export default function AppShell({
         <div className="lg:hidden">
           <Brand />
         </div>
-        <div className="hidden flex-1 md:block">
-          <GlobalSearch />
+        <div className="hidden items-center gap-2 text-sm text-slate-500 md:flex">
+          <CalendarDays size={16} className="text-slate-400" />
+          {new Date().toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
         </div>
         <div className="ml-auto flex items-center gap-1.5">
-          <Link href="/patients" className="icon-btn md:hidden" aria-label="Search patients">
-            <Search size={18} />
-          </Link>
-          {role === 'admin' && (
-            <Link href="/reports?filter=new" className="icon-btn relative" aria-label="New scan reports">
-              <Bell size={18} />
-              {unreviewed > 0 && (
-                <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white ring-2 ring-white">
-                  {unreviewed}
-                </span>
-              )}
-            </Link>
-          )}
-          <Link href="/billing/new" className="btn-primary btn-sm ml-1 hidden sm:inline-flex">
-            <Plus size={15} /> New bill
+          <Link href="/entry" className="btn-primary btn-sm hidden sm:inline-flex">
+            <Plus size={15} /> Add today’s income
           </Link>
         </div>
       </header>
@@ -277,7 +202,7 @@ export default function AppShell({
               </button>
             </div>
             <div className="flex-1 overflow-y-auto px-3 py-3">
-              <Links role={role} badge={unreviewed} onNavigate={() => setOpen(false)} />
+              <Links role={role} onNavigate={() => setOpen(false)} />
             </div>
             <div className="border-t border-slate-100 p-3">
               <UserMenu name={name} roleLabel={roleLabel} signOut={signOut} />
@@ -291,10 +216,10 @@ export default function AppShell({
       </main>
 
       {/* Mobile quick action */}
-      {!path.startsWith('/billing/') && (
+      {!path.startsWith('/entry') && (
       <Link
-        href="/billing/new"
-        aria-label="New bill"
+        href="/entry"
+        aria-label="Add today's income"
         className="fixed bottom-5 right-5 z-20 flex h-14 w-14 items-center justify-center rounded-full bg-brand-600 text-white shadow-lg shadow-brand-900/25 active:scale-95 print:hidden sm:hidden"
       >
         <Plus size={24} />

@@ -1,55 +1,73 @@
 'use client';
 
-import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, AreaChart, Area } from 'recharts';
-
+import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  ComposedChart,
+  Line,
+} from 'recharts';
 import { DEPT_COLOR } from '@/lib/colors';
-const SINGLE = '#0f8a7e';
-const LABEL: Record<string, string> = { clinic: 'Clinic', pharmacy: 'Pharmacy', scan: 'Scan Centre' };
 
-const inr0 = (n: number) =>
-  new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(n || 0);
+const LABEL: Record<string, string> = { clinic: 'Clinic', pharmacy: 'Pharmacy', scan: 'Scan Centre', last: 'Last year (total)' };
+const SINGLE = '#0f8a7e';
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+const inr0 = (n: number) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(n || 0);
 const short = (n: number) =>
-  n >= 100000 ? `₹${(n / 100000).toFixed(1)}L` : n >= 1000 ? `₹${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k` : `₹${Math.round(n)}`;
+  n >= 100000 ? `₹${(n / 100000).toFixed(n >= 1000000 ? 0 : 1)}L` : n >= 1000 ? `₹${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k` : `₹${Math.round(n)}`;
 const dayLabel = (d: string) => new Date(d + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
-const dayLong = (d: string) =>
-  new Date(d + 'T00:00:00').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
+const dayLong = (d: string) => new Date(d + 'T00:00:00').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
 const axis = { fontSize: 11, fill: '#94a3b8' };
 
-function TipBox({ active, payload, label }: any) {
+function Tip({ active, payload, label, title }: any) {
   if (!active || !payload?.length) return null;
-  const total = payload.reduce((s: number, p: any) => s + Number(p.value || 0), 0);
+  const bars = payload.filter((p: any) => p.dataKey !== 'last');
+  const last = payload.find((p: any) => p.dataKey === 'last');
+  const total = bars.reduce((s: number, p: any) => s + Number(p.value || 0), 0);
   return (
-    <div className="min-w-[180px] rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-xs shadow-lg">
-      <div className="mb-1.5 font-medium text-slate-500">{dayLong(label)}</div>
-      {[...payload].reverse().map((p: any) => (
+    <div className="min-w-[190px] rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-xs shadow-lg">
+      <div className="mb-1.5 font-medium text-slate-500">{title(label)}</div>
+      {[...bars].reverse().map((p: any) => (
         <div key={p.dataKey} className="flex items-center justify-between gap-4 py-0.5 text-slate-600">
           <span className="flex items-center gap-1.5">
             <span className="h-2 w-2 rounded-sm" style={{ background: p.color || p.fill }} />
-            {p.name}
+            {LABEL[p.dataKey] ?? p.name}
           </span>
           <span className="font-medium tabular-nums text-slate-900">{inr0(p.value)}</span>
         </div>
       ))}
-      {payload.length > 1 && (
+      {bars.length > 1 && (
         <div className="mt-1.5 flex justify-between border-t border-slate-100 pt-1.5 font-semibold text-slate-900">
           <span>Total</span>
           <span className="tabular-nums">{inr0(total)}</span>
+        </div>
+      )}
+      {last && (
+        <div className="mt-1 flex justify-between text-slate-500">
+          <span>Last year</span>
+          <span className="tabular-nums">{inr0(last.value)}</span>
         </div>
       )}
     </div>
   );
 }
 
-export function RevenueChart({ data, depts }: { data: any[]; depts: string[] }) {
+/** Daily stacked bars by section */
+export function DailyChart({ data, depts, height = 300 }: { data: any[]; depts: string[]; height?: number }) {
   const many = data.length > 31;
   return (
-    <div className="h-[320px] w-full">
+    <div className="w-full" style={{ height }}>
       <ResponsiveContainer>
         <BarChart data={data} margin={{ top: 8, right: 0, left: -12, bottom: 0 }} barCategoryGap={many ? 1 : '22%'}>
           <CartesianGrid vertical={false} stroke="#f1f5f9" />
           <XAxis dataKey="day" tickFormatter={dayLabel} tick={axis} tickLine={false} axisLine={false} minTickGap={28} dy={6} />
           <YAxis tickFormatter={short} tick={axis} tickLine={false} axisLine={false} width={52} />
-          <Tooltip cursor={{ fill: 'rgba(15,23,42,0.04)' }} content={<TipBox />} />
+          <Tooltip cursor={{ fill: 'rgba(15,23,42,0.04)' }} content={<Tip title={dayLong} />} />
           {depts.map((d, i) => (
             <Bar
               key={d}
@@ -70,39 +88,50 @@ export function RevenueChart({ data, depts }: { data: any[]; depts: string[] }) 
   );
 }
 
-export function ShareTrendChart({ data }: { data: any[] }) {
+/** Month-by-month stacked bars for one year, with last year's monthly total as a line */
+export function YearChart({ data, depts, showLast }: { data: any[]; depts: string[]; showLast: boolean }) {
   return (
-    <div className="h-[220px] w-full">
+    <div className="h-[320px] w-full">
       <ResponsiveContainer>
-        <AreaChart data={data} margin={{ top: 8, right: 0, left: -12, bottom: 0 }}>
-          <defs>
-            <linearGradient id="shareFill" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={SINGLE} stopOpacity={0.18} />
-              <stop offset="100%" stopColor={SINGLE} stopOpacity={0} />
-            </linearGradient>
-          </defs>
+        <ComposedChart data={data} margin={{ top: 8, right: 0, left: -8, bottom: 0 }} barCategoryGap="24%">
           <CartesianGrid vertical={false} stroke="#f1f5f9" />
-          <XAxis dataKey="day" tickFormatter={dayLabel} tick={axis} tickLine={false} axisLine={false} minTickGap={28} dy={6} />
-          <YAxis tickFormatter={short} tick={axis} tickLine={false} axisLine={false} width={52} />
-          <Tooltip cursor={{ stroke: '#cbd5e1', strokeDasharray: '3 3' }} content={<TipBox />} />
-          <Area
-            type="monotone"
-            dataKey="clinic_share"
-            name="Clinic share"
-            stroke={SINGLE}
-            strokeWidth={2}
-            fill="url(#shareFill)"
-            dot={false}
-            activeDot={{ r: 4.5, stroke: '#fff', strokeWidth: 2 }}
-            isAnimationActive={false}
-          />
-        </AreaChart>
+          <XAxis dataKey="m" tickFormatter={(m) => MONTHS[m - 1]} tick={axis} tickLine={false} axisLine={false} dy={6} />
+          <YAxis tickFormatter={short} tick={axis} tickLine={false} axisLine={false} width={56} />
+          <Tooltip cursor={{ fill: 'rgba(15,23,42,0.04)' }} content={<Tip title={(m: number) => MONTHS[m - 1]} />} />
+          {depts.map((d, i) => (
+            <Bar
+              key={d}
+              dataKey={d}
+              name={LABEL[d]}
+              stackId="a"
+              fill={DEPT_COLOR[d]}
+              stroke="#fff"
+              strokeWidth={1}
+              radius={i === depts.length - 1 ? [3, 3, 0, 0] : [0, 0, 0, 0]}
+              maxBarSize={44}
+              isAnimationActive={false}
+            />
+          ))}
+          {showLast && (
+            <Line
+              dataKey="last"
+              name="Last year"
+              type="monotone"
+              stroke="#475569"
+              strokeWidth={2}
+              strokeDasharray="5 4"
+              dot={{ r: 3, fill: '#fff', stroke: '#475569', strokeWidth: 2 }}
+              activeDot={{ r: 5 }}
+              isAnimationActive={false}
+            />
+          )}
+        </ComposedChart>
       </ResponsiveContainer>
     </div>
   );
 }
 
-/** Ranked horizontal bars, one hue (single series) */
+/** Ranked horizontal bars */
 export function HBarList({ items, color = SINGLE }: { items: { name: string; amount: number; note?: string; color?: string }[]; color?: string }) {
   const max = Math.max(1, ...items.map((i) => i.amount));
   const total = items.reduce((s, i) => s + i.amount, 0) || 1;
@@ -118,9 +147,7 @@ export function HBarList({ items, color = SINGLE }: { items: { name: string; amo
             </span>
             <span className="shrink-0 font-medium tabular-nums text-slate-900">
               {inr0(i.amount)}
-              <span className="ml-1.5 inline-block w-8 text-right text-xs font-normal text-slate-400">
-                {Math.round((i.amount / total) * 100)}%
-              </span>
+              <span className="ml-1.5 inline-block w-8 text-right text-xs font-normal text-slate-400">{Math.round((i.amount / total) * 100)}%</span>
             </span>
           </div>
           <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">

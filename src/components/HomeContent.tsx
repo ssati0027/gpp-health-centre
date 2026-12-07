@@ -8,7 +8,7 @@ import {
   HeartPulse,
   Activity,
   ShieldCheck,
-  FileText,
+  CalendarCheck,
   Phone,
   MapPin,
   Clock,
@@ -30,7 +30,7 @@ const SERVICES = [
   { icon: HeartPulse, tone: 'bg-red-50 text-red-600 ring-red-100', title: 'Procedures', text: 'Dressing, injections, IV fluids, ECG, nebulisation.' },
   { icon: Pill, tone: 'bg-amber-50 text-amber-600 ring-amber-100', title: 'Pharmacy', text: 'Prescribed medicines inside the centre.' },
   { icon: ScanLine, tone: 'bg-sky-50 text-sky-600 ring-sky-100', title: 'Scan Centre', text: 'X-Ray, ultrasound and echo, reports to the doctor.' },
-  { icon: FileText, tone: 'bg-violet-50 text-violet-600 ring-violet-100', title: 'Digital Records', text: 'Visits, bills and reports kept together.' },
+  { icon: CalendarCheck, tone: 'bg-violet-50 text-violet-600 ring-violet-100', title: 'Follow-up Care', text: 'Regular reviews for BP, sugar and long-term conditions.' },
 ];
 
 function LoginBox({ onBack }: { onBack: () => void }) {
@@ -106,7 +106,7 @@ function LoginBox({ onBack }: { onBack: () => void }) {
         </button>
       </form>
       <p className="mt-5 flex items-center justify-center gap-1.5 text-xs text-slate-400">
-        <ShieldCheck size={13} /> For clinic, pharmacy and scan centre staff
+        <ShieldCheck size={13} /> For the doctor, pharmacy and scan centre
       </p>
     </div>
   );
@@ -152,7 +152,7 @@ export default function HomeContent({ year, startOpen = false }: { year: number;
             Complete care, <span className="text-brand-600">under one roof.</span>
           </h1>
           <p className="mt-3 max-w-md text-[15px] text-slate-600 md:text-base">
-            See the doctor, collect your medicines and get your scans done in one visit. Your records and reports stay together.
+            See the doctor, collect your medicines and get your scans done, all in one visit.
           </p>
 
           <div className="mt-5 flex items-center gap-4 rounded-2xl border border-slate-200/80 bg-white/80 p-4 shadow-sm backdrop-blur sm:mt-6">

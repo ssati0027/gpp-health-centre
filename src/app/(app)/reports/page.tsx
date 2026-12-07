@@ -1,65 +1,289 @@
 import Link from 'next/link';
-import { requireRole } from '@/lib/auth';
-import { PageHeader } from '@/components/ui';
-import LiveReports from '@/components/LiveReports';
-import UploadReport from '@/components/UploadReport';
+import { ChevronLeft, ChevronRight, Download, IndianRupee, Building2, Trophy, TrendingUp, AlertTriangle, X } from 'lucide-react';
+import { getSession, DEPT_LABEL, deptForRole } from '@/lib/auth';
+import { inr0, istToday } from '@/lib/format';
+import { PageHeader, Kpi } from '@/components/ui';
+import { YearChart } from '@/components/DashboardCharts';
+import { DEPT_COLOR } from '@/lib/colors';
 
 export const dynamic = 'force-dynamic';
-export const metadata = { title: 'Scan reports' };
+export const metadata = { title: 'Reports' };
 
-export default async function Reports({ searchParams }: { searchParams: Promise<{ patient?: string; filter?: string }> }) {
-  const { patient, filter } = await searchParams;
-  const { supabase, profile } = await requireRole(['admin', 'scan']);
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const pctChange = (cur: number, prev: number) => (prev > 0 ? ((cur - prev) / prev) * 100 : null);
+
+function Change({ v }: { v: number | null }) {
+  if (v == null || !Number.isFinite(v)) return <span className="text-slate-300">—</span>;
+  return <span className={`font-medium ${v >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>{v >= 0 ? '+' : ''}{v.toFixed(0)}%</span>;
+}
+
+export default async function Reports({ searchParams }: { searchParams: Promise<{ year?: string; month?: string }> }) {
+  const sp = await searchParams;
+  const { supabase, profile } = await getSession();
   const isAdmin = profile.role === 'admin';
-  const onlyNew = filter === 'new';
+  const own = deptForRole(profile.role);
+  const depts = isAdmin ? ['clinic', 'pharmacy', 'scan'] : own ? [own] : [];
 
-  let initial = null;
-  if (patient) {
-    const { data } = await supabase.from('patients').select('id, name, uhid, phone').eq('id', patient).maybeSingle();
-    initial = data;
+  const today = istToday();
+  const thisYear = Number(today.slice(0, 4));
+  const thisMonth = Number(today.slice(5, 7));
+  const year = Math.min(thisYear, Math.max(2000, Number(sp.year) || thisYear));
+  const month = Number(sp.month) >= 1 && Number(sp.month) <= 12 ? Number(sp.month) : null;
+  const isCurrent = year === thisYear;
+
+  const monthFrom = month ? `${year}-${String(month).padStart(2, '0')}-01` : null;
+  const monthTo = month ? new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10) : null;
+
+  // for the running month of the current year, compare with the same days last year (not the whole month)
+  const partialFrom = `${year - 1}-${String(thisMonth).padStart(2, '0')}-01`;
+  const partialTo = (() => {
+    const last = new Date(Date.UTC(year - 1, thisMonth, 0)).getUTCDate();
+    return `${year - 1}-${String(thisMonth).padStart(2, '0')}-${String(Math.min(Number(today.slice(8, 10)), last)).padStart(2, '0')}`;
+  })();
+  const [cur, prev, days, partial] = await Promise.all([
+    supabase.rpc('income_monthly', { p_year: year }),
+    supabase.rpc('income_monthly', { p_year: year - 1 }),
+    month
+      ? supabase.from('daily_entries').select('entry_date, department, cash, upi, card, total, clinic_share_amount').gte('entry_date', monthFrom!).lte('entry_date', monthTo!).order('entry_date')
+      : Promise.resolve({ data: [] as any[] }),
+    isCurrent ? supabase.rpc('income_summary', { p_from: partialFrom, p_to: partialTo }) : Promise.resolve({ data: [] as any[] }),
+  ]);
+
+  if (cur.error) {
+    return (
+      <div>
+        <PageHeader title="Reports" />
+        <div className="card card-pad flex items-start gap-3 border-amber-200 bg-amber-50 text-sm text-amber-900">
+          <AlertTriangle size={18} className="mt-0.5 shrink-0" />
+          <div>
+            One database step is needed: run <code className="font-mono">supabase/005_daily_income.sql</code> in the Supabase SQL Editor, then refresh.
+          </div>
+        </div>
+      </div>
+    );
   }
 
+  const C = (cur.data ?? []) as any[];
+  const P = (prev.data ?? []) as any[];
+  const val = (rows: any[], m: number, dep: string | null, k = 'total') =>
+    rows.filter((r) => r.month === m && (!dep || r.department === dep)).reduce((s, r) => s + Number(r[k] ?? 0), 0);
+
+  const months = Array.from({ length: 12 }, (_, i) => i + 1);
+  const shownMonths = isCurrent ? months.filter((m) => m <= thisMonth) : months;
+  const chart = months.map((m) => {
+    const row: any = { m, last: val(P, m, null) };
+    depts.forEach((d) => (row[d] = val(C, m, d)));
+    return row;
+  });
+
+  const yearTotal = shownMonths.reduce((s, m) => s + val(C, m, null), 0);
+  const partialPrev = ((partial.data ?? []) as any[]).reduce((s, r) => s + Number(r.total ?? 0), 0);
+  // last year's figure to compare a month with: same days for the running month, whole month otherwise
+  const cmp = (m: number) => (isCurrent && m === thisMonth ? partialPrev : val(P, m, null));
+  const lastComparable = shownMonths.reduce((s, m) => s + cmp(m), 0);
+  const dayNo = Number(today.slice(8, 10));
+  const yearShare = shownMonths.reduce((s, m) => s + val(C, m, null, 'clinic_share'), 0);
+  const best = shownMonths.reduce((b, m) => (val(C, m, null) > val(C, b, null) ? m : b), shownMonths[0] ?? 1);
+  const activeMonths = shownMonths.filter((m) => val(C, m, null) > 0).length || 1;
+  const hasLast = P.length > 0;
+
+  const D = (days.data ?? []) as any[];
+  const dayList = month ? Array.from({ length: Number(monthTo!.slice(8, 10)) }, (_, i) => `${monthFrom!.slice(0, 8)}${String(i + 1).padStart(2, '0')}`).filter((d) => d <= today) : [];
+  const dval = (d: string, dep: string | null, k = 'total') => D.filter((r) => r.entry_date === d && (!dep || r.department === dep)).reduce((s, r) => s + Number(r[k] ?? 0), 0);
+  const hasDay = (d: string, dep: string) => D.some((r) => r.entry_date === d && r.department === dep);
+
+  const exportHref = `/api/export/income?year=${year}${month ? `&month=${month}` : ''}`;
+
   return (
-    <div>
-      <PageHeader
-        title="Scan reports"
-        subtitle={isAdmin ? 'Reports uploaded by the scan centre appear here the moment they are saved.' : 'Upload reports for the doctor. They appear on the doctor’s screen instantly.'}
-      />
-      <div className="grid items-start gap-6 lg:grid-cols-5">
-        <section className="card overflow-hidden lg:col-span-3">
-          <div className="card-head">
-            <div className="flex items-center gap-2">
-              <span className="card-title">{onlyNew ? 'Awaiting review' : 'All reports'}</span>
-              <span className="flex items-center gap-1.5 text-xs font-medium text-emerald-600">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" /> Live
+    <div className="space-y-6">
+      <PageHeader title="Reports" subtitle={isAdmin ? 'Income by month and day, compared with last year.' : `${DEPT_LABEL[own ?? 'clinic']} income by month and day.`}>
+        <div className="seg">
+          <Link href={`/reports?year=${year - 1}`} aria-label="Previous year">
+            <ChevronLeft size={15} />
+          </Link>
+          <span className="on tabular">{year}</span>
+          {year < thisYear ? (
+            <Link href={`/reports?year=${year + 1}`} aria-label="Next year">
+              <ChevronRight size={15} />
+            </Link>
+          ) : (
+            <span className="pointer-events-none opacity-30">
+              <ChevronRight size={15} />
+            </span>
+          )}
+        </div>
+        <a href={exportHref} className="btn-ghost btn-sm">
+          <Download size={14} /> Export to Excel
+        </a>
+      </PageHeader>
+
+      <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Kpi icon={IndianRupee} label={isCurrent ? `${year} so far` : `${year} total`} value={inr0(yearTotal)} delta={pctChange(yearTotal, lastComparable)} sub={hasLast ? (isCurrent ? `vs same period ${year - 1}` : `vs ${year - 1}`) : 'No data for last year'} />
+        <Kpi icon={Building2} label={isAdmin ? 'Clinic earnings' : 'Clinic share'} value={inr0(yearShare)} sub={yearTotal ? `${Math.round((yearShare / yearTotal) * 100)}% of income` : '—'} />
+        <Kpi icon={TrendingUp} label="Monthly average" value={inr0(yearTotal / activeMonths)} sub={`${activeMonths} month${activeMonths === 1 ? '' : 's'} with entries`} />
+        <Kpi icon={Trophy} label="Best month" value={val(C, best, null) ? MONTHS[best - 1] : '—'} sub={val(C, best, null) ? inr0(val(C, best, null)) : 'No entries yet'} />
+      </section>
+
+      <section className="card">
+        <div className="card-head">
+          <div>
+            <div className="card-title">Month by month</div>
+            <div className="card-sub">{hasLast ? `Bars: ${year}. Dashed line: ${year - 1} total.` : `${year}`}</div>
+          </div>
+          <div className="hidden flex-wrap gap-4 text-xs text-slate-600 sm:flex">
+            {depts.map((d) => (
+              <span key={d} className="flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-sm" style={{ background: DEPT_COLOR[d] }} />
+                {DEPT_LABEL[d]}
               </span>
-            </div>
-            {isAdmin && (
-              <div className="seg">
-                <Link href="/reports" className={!onlyNew ? 'on' : ''}>
-                  All
-                </Link>
-                <Link href="/reports?filter=new" className={onlyNew ? 'on' : ''}>
-                  Not reviewed
-                </Link>
-              </div>
+            ))}
+            {hasLast && (
+              <span className="flex items-center gap-1.5">
+                <span className="h-0 w-4 border-t-2 border-dashed border-slate-600" />
+                {year - 1}
+              </span>
             )}
           </div>
-          <LiveReports limit={100} canReview={isAdmin} onlyNew={onlyNew} />
-        </section>
+        </div>
+        <div className="px-3 pb-3 pt-4 md:px-4">
+          <YearChart data={chart} depts={depts} showLast={hasLast} />
+        </div>
+      </section>
 
-        <section className="card lg:sticky lg:top-20 lg:col-span-2">
+      <section className="card overflow-hidden">
+        <div className="card-head">
+          <div>
+            <div className="card-title">Monthly totals</div>
+            <div className="card-sub">Tap a month to see each day</div>
+          </div>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="table">
+            <thead>
+              <tr>
+                <th>Month</th>
+                {depts.length > 1 && depts.map((d) => <th key={d} className="num max-md:hidden">{DEPT_LABEL[d]}</th>)}
+                <th className="num">Total</th>
+                <th className="num">{isAdmin ? 'Clinic earnings' : 'Clinic share'}</th>
+                {hasLast && <th className="num max-sm:hidden">{year - 1}</th>}
+                {hasLast && <th className="num">Change</th>}
+              </tr>
+            </thead>
+            <tbody>
+              {months.map((m) => {
+                const t = val(C, m, null);
+                const future = isCurrent && m > thisMonth;
+                return (
+                  <tr key={m} className={`${month === m ? 'bg-brand-50/60' : ''} ${future ? 'opacity-40' : ''}`}>
+                    <td>
+                      {future ? (
+                        <span className="text-slate-500">{MONTHS[m - 1]}</span>
+                      ) : (
+                        <Link href={`/reports?year=${year}&month=${m}#days`} scroll={false} className="font-medium text-slate-900 hover:text-brand-700 hover:underline">
+                          {MONTHS[m - 1]}
+                        </Link>
+                      )}
+                    </td>
+                    {depts.length > 1 && depts.map((d) => <td key={d} className="num max-md:hidden text-slate-600">{val(C, m, d) ? inr0(val(C, m, d)) : '—'}</td>)}
+                    <td className="num font-semibold text-slate-900">{t ? inr0(t) : '—'}</td>
+                    <td className="num text-brand-700">{t ? inr0(val(C, m, null, 'clinic_share')) : '—'}</td>
+                    {hasLast && (
+                      <td className="num max-sm:hidden text-slate-500">
+                        {cmp(m) ? inr0(cmp(m)) : '—'}
+                        {isCurrent && m === thisMonth && cmp(m) > 0 && <span className="block text-[11px] text-slate-400">1–{dayNo} {MONTHS[m - 1].slice(0, 3)}</span>}
+                      </td>
+                    )}
+                    {hasLast && <td className="num">{t && !future ? <Change v={pctChange(t, cmp(m))} /> : <span className="text-slate-300">—</span>}</td>}
+                  </tr>
+                );
+              })}
+            </tbody>
+            <tfoot>
+              <tr>
+                <td>Total</td>
+                {depts.length > 1 && depts.map((d) => <td key={d} className="num max-md:hidden">{inr0(months.reduce((s, m) => s + val(C, m, d), 0))}</td>)}
+                <td className="num">{inr0(months.reduce((s, m) => s + val(C, m, null), 0))}</td>
+                <td className="num text-brand-700">{inr0(months.reduce((s, m) => s + val(C, m, null, 'clinic_share'), 0))}</td>
+                {hasLast && <td className="num max-sm:hidden">{inr0(lastComparable)}</td>}
+                {hasLast && (
+                  <td className="num">
+                    <Change v={pctChange(yearTotal, lastComparable)} />
+                  </td>
+                )}
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      </section>
+
+      {month && (
+        <section id="days" className="card scroll-mt-20 overflow-hidden">
           <div className="card-head">
             <div>
-              <div className="card-title">Upload a report</div>
-              <div className="card-sub">Attach it to the patient’s record</div>
+              <div className="card-title">
+                {MONTHS[month - 1]} {year}, day by day
+              </div>
+              <div className="card-sub">{isAdmin ? 'Tap a date to correct it' : 'Daily totals'}</div>
             </div>
+            <Link href={`/reports?year=${year}`} scroll={false} className="icon-btn" aria-label="Close">
+              <X size={17} />
+            </Link>
           </div>
-          <div className="p-5">
-            <UploadReport initialPatient={initial as any} />
+          <div className="overflow-x-auto">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  {depts.length > 1 && depts.map((d) => <th key={d} className="num">{DEPT_LABEL[d]}</th>)}
+                  <th className="num max-md:hidden">Cash</th>
+                  <th className="num max-md:hidden">UPI</th>
+                  <th className="num max-md:hidden">Card</th>
+                  <th className="num">Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                {dayList.map((d) => {
+                  const t = dval(d, null);
+                  const label = new Date(d + 'T00:00:00').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
+                  return (
+                    <tr key={d}>
+                      <td className="whitespace-nowrap">
+                        {isAdmin ? (
+                          <Link href={`/entry?date=${d}`} className="text-slate-800 hover:text-brand-700 hover:underline">
+                            {label}
+                          </Link>
+                        ) : (
+                          <span className="text-slate-800">{label}</span>
+                        )}
+                      </td>
+                      {depts.length > 1 &&
+                        depts.map((dep) => (
+                          <td key={dep} className="num">
+                            {hasDay(d, dep) ? inr0(dval(d, dep)) : <span className="text-xs text-slate-300">—</span>}
+                          </td>
+                        ))}
+                      <td className="num max-md:hidden text-slate-500">{t ? inr0(dval(d, null, 'cash')) : ''}</td>
+                      <td className="num max-md:hidden text-slate-500">{t ? inr0(dval(d, null, 'upi')) : ''}</td>
+                      <td className="num max-md:hidden text-slate-500">{t ? inr0(dval(d, null, 'card')) : ''}</td>
+                      <td className="num font-semibold text-slate-900">{t ? inr0(t) : <span className="text-xs font-normal text-slate-300">—</span>}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <td>Total</td>
+                  {depts.length > 1 && depts.map((dep) => <td key={dep} className="num">{inr0(D.filter((r) => r.department === dep).reduce((s, r) => s + Number(r.total), 0))}</td>)}
+                  <td className="num max-md:hidden">{inr0(D.reduce((s, r) => s + Number(r.cash), 0))}</td>
+                  <td className="num max-md:hidden">{inr0(D.reduce((s, r) => s + Number(r.upi), 0))}</td>
+                  <td className="num max-md:hidden">{inr0(D.reduce((s, r) => s + Number(r.card), 0))}</td>
+                  <td className="num">{inr0(D.reduce((s, r) => s + Number(r.total), 0))}</td>
+                </tr>
+              </tfoot>
+            </table>
           </div>
         </section>
-      </div>
+      )}
     </div>
   );
 }

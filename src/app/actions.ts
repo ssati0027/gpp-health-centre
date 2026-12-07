@@ -15,6 +15,7 @@ const ok = (path: string, msg: string) => redirect(`${path}${path.includes('?') 
 const fail = (path: string, msg: string) =>
   redirect(`${path}${path.includes('?') ? '&' : '?'}error=${encodeURIComponent(msg)}`);
 const pct = (v: number | null) => (v === null ? null : Math.min(100, Math.max(0, v)));
+const DEPT: Record<string, string> = { clinic: 'Clinic', pharmacy: 'Pharmacy', scan: 'Scan Centre' };
 
 async function adminOnly() {
   const s = await getSession();
@@ -25,11 +26,19 @@ async function adminOnly() {
 // ---------- auth ----------
 export async function signIn(fd: FormData) {
   const supabase = await createClient();
-  const { error } = await supabase.auth.signInWithPassword({
-    email: str(fd, 'email'),
-    password: str(fd, 'password'),
-  });
+  const { error } = await supabase.auth.signInWithPassword({ email: str(fd, 'email'), password: str(fd, 'password') });
   if (error) redirect('/login?error=' + encodeURIComponent('Wrong email or password'));
+  redirect('/dashboard');
+}
+
+/** Homepage sign-in: returns an error instead of redirecting to /login. */
+export async function signInInline(_prev: { error?: string } | null, fd: FormData) {
+  const email = str(fd, 'email');
+  const password = str(fd, 'password');
+  if (!email || !password) return { error: 'Enter your email and password' };
+  const supabase = await createClient();
+  const { error } = await supabase.auth.signInWithPassword({ email, password });
+  if (error) return { error: 'Wrong email or password' };
   redirect('/dashboard');
 }
 
@@ -39,151 +48,68 @@ export async function signOut() {
   redirect('/');
 }
 
-// ---------- patients ----------
-export async function createPatient(fd: FormData) {
+// ---------- daily income ----------
+export async function saveDailyEntries(_prev: { error?: string } | null, fd: FormData) {
   const { supabase } = await getSession();
-  const name = str(fd, 'name');
-  if (!name) fail('/patients/new', 'Name is required');
-  const { data, error } = await supabase
-    .from('patients')
-    .insert({
-      name,
-      phone: str(fd, 'phone') || null,
-      age: num(fd, 'age'),
-      gender: str(fd, 'gender') || null,
-      address: str(fd, 'address') || null,
-    })
-    .select('id, uhid')
-    .single();
-  if (error) fail('/patients/new', error.message);
-  const next = str(fd, 'next');
-  ok(next === 'bill' ? `/billing/new?patient=${data.id}` : `/patients/${data.id}`, `Patient registered · ${data.uhid}`);
-}
+  const date = str(fd, 'date');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { error: 'Choose a valid date' };
+  const depts = fd.getAll('dept').map(String).filter((d) => DEPT[d]);
+  if (!depts.length) return { error: 'Nothing to save' };
 
-export async function updatePatient(fd: FormData) {
-  const { supabase } = await getSession();
-  const id = str(fd, 'id');
-  const name = str(fd, 'name');
-  if (!name) fail(`/patients/${id}`, 'Name is required');
-  const { error } = await supabase
-    .from('patients')
-    .update({
-      name,
-      phone: str(fd, 'phone') || null,
-      age: num(fd, 'age'),
-      gender: str(fd, 'gender') || null,
-      address: str(fd, 'address') || null,
-    })
-    .eq('id', id);
-  if (error) fail(`/patients/${id}`, error.message);
-  revalidatePath(`/patients/${id}`);
-  ok(`/patients/${id}`, 'Patient details updated');
-}
-
-export async function addVisit(fd: FormData) {
-  const { supabase } = await adminOnly();
-  const patientId = str(fd, 'patient_id');
-  const { error } = await supabase.from('visits').insert({
-    patient_id: patientId,
-    complaint: str(fd, 'complaint') || null,
-    vitals: str(fd, 'vitals') || null,
-    diagnosis: str(fd, 'diagnosis') || null,
-    prescription: str(fd, 'prescription') || null,
-    advice: str(fd, 'advice') || null,
-    follow_up_date: str(fd, 'follow_up_date') || null,
-  });
-  if (error) fail(`/patients/${patientId}?tab=consultations`, error.message);
-  revalidatePath(`/patients/${patientId}`);
-  ok(`/patients/${patientId}?tab=consultations`, 'Consultation saved');
-}
-
-// ---------- billing ----------
-export async function createInvoiceAction(_prev: any, fd: FormData) {
-  const supabase = await createClient();
-  let items: any[] = [];
-  try {
-    items = JSON.parse(str(fd, 'items') || '[]');
-  } catch {
-    return { error: 'Invalid items' };
+  const saved: string[] = [];
+  for (const d of depts) {
+    const cash = num(fd, `${d}_cash`) ?? 0;
+    const upi = num(fd, `${d}_upi`) ?? 0;
+    const card = num(fd, `${d}_card`) ?? 0;
+    const touched = str(fd, `${d}_touched`) === '1';
+    if (!touched) continue; // leave untouched sections as they are
+    if ([cash, upi, card].some((v) => !Number.isFinite(v) || v < 0)) return { error: `${DEPT[d]}: amounts must be 0 or more` };
+    const { error } = await supabase.rpc('save_daily_entry', {
+      p_date: date,
+      p_department: d,
+      p_cash: cash,
+      p_upi: upi,
+      p_card: card,
+      p_notes: str(fd, `${d}_notes`),
+    });
+    if (error) return { error: `${DEPT[d]}: ${error.message}` };
+    saved.push(DEPT[d]);
   }
-  items = items
-    .filter((i) => i.description && Number(i.qty) > 0)
-    .map((i) => ({
-      service_id: i.service_id || null,
-      description: String(i.description),
-      qty: Number(i.qty),
-      unit_price: Number(i.unit_price) || 0,
-    }));
-  if (!items.length) return { error: 'Add at least one item' };
-
-  const { data, error } = await supabase.rpc('create_invoice', {
-    p_patient: str(fd, 'patient_id'),
-    p_department: str(fd, 'department'),
-    p_items: items,
-    p_discount: num(fd, 'discount') ?? 0,
-    p_payment_mode: str(fd, 'payment_mode'),
-    p_notes: str(fd, 'notes'),
-  });
-  if (error) return { error: error.message };
-  ok(`/billing/${data}`, 'Bill saved');
+  if (!saved.length) return { error: 'Enter at least one amount' };
+  revalidatePath('/dashboard');
+  revalidatePath('/entry');
+  ok(`/entry?date=${date}`, `Saved ${saved.join(', ')} for ${new Date(date + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}`);
 }
 
-export async function cancelInvoice(fd: FormData) {
+export async function deleteDailyEntry(fd: FormData) {
   const { supabase } = await adminOnly();
-  const id = str(fd, 'id');
-  await supabase.from('invoices').update({ status: 'cancelled' }).eq('id', id);
-  revalidatePath(`/billing/${id}`);
-  ok(`/billing/${id}`, 'Bill cancelled');
+  const date = str(fd, 'date');
+  const { error } = await supabase.from('daily_entries').delete().eq('id', str(fd, 'id'));
+  if (error) fail(`/entry?date=${date}`, error.message);
+  revalidatePath('/dashboard');
+  ok(`/entry?date=${date}`, 'Entry deleted');
 }
 
-export async function markInvoicePaid(fd: FormData) {
-  const { supabase } = await adminOnly();
-  const id = str(fd, 'id');
-  await supabase.from('invoices').update({ status: 'paid' }).eq('id', id).eq('status', 'pending');
-  revalidatePath(`/billing/${id}`);
-  ok(`/billing/${id}`, 'Marked as paid');
-}
-
-// ---------- services & shares (admin) ----------
+// ---------- share settings (admin) ----------
 export async function setDeptShare(fd: FormData) {
   const { supabase } = await adminOnly();
   const code = str(fd, 'code');
-  await supabase.from('departments').update({ default_clinic_share_pct: pct(num(fd, 'pct')) ?? 0 }).eq('code', code);
+  if (!['pharmacy', 'scan'].includes(code)) fail('/services', 'Unknown section');
+  const { error } = await supabase.from('departments').update({ default_clinic_share_pct: pct(num(fd, 'pct')) ?? 0 }).eq('code', code);
+  if (error) fail('/services', error.message);
   revalidatePath('/services');
-  ok(`/services?dept=${code}`, 'Default share updated');
+  ok('/services', `${DEPT[code]} share updated. New entries will use it.`);
 }
 
-export async function createService(fd: FormData) {
+export async function reapplyShare(fd: FormData) {
   const { supabase } = await adminOnly();
-  const name = str(fd, 'name');
-  const department = str(fd, 'department');
-  if (!name) fail(`/services?dept=${department}`, 'Service name is required');
-  const { error } = await supabase.from('services').insert({
-    department,
-    name,
-    price: num(fd, 'price') ?? 0,
-    clinic_share_pct: pct(num(fd, 'pct')),
-  });
-  if (error) fail(`/services?dept=${department}`, error.message);
-  revalidatePath('/services');
-  ok(`/services?dept=${department}`, `${name} added`);
-}
-
-export async function updateService(fd: FormData) {
-  const { supabase } = await adminOnly();
-  const department = str(fd, 'department');
-  const { error } = await supabase
-    .from('services')
-    .update({
-      name: str(fd, 'name'),
-      price: num(fd, 'price') ?? 0,
-      clinic_share_pct: pct(num(fd, 'pct')),
-      active: fd.get('active') === 'on',
-    })
-    .eq('id', str(fd, 'id'));
-  if (error) fail(`/services?dept=${department}`, error.message);
-  revalidatePath('/services');
-  ok(`/services?dept=${department}`, 'Service updated');
+  const code = str(fd, 'code');
+  const from = str(fd, 'from');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(from)) fail('/services', 'Choose a start date');
+  const { data, error } = await supabase.rpc('reapply_share', { p_department: code, p_from: from });
+  if (error) fail('/services', error.message);
+  revalidatePath('/dashboard');
+  ok('/services', `Updated ${data ?? 0} ${DEPT[code]} day${data === 1 ? '' : 's'} to the current %`);
 }
 
 // ---------- users (admin) ----------
@@ -247,7 +173,7 @@ export async function recordPartnerPayment(fd: FormData) {
   if (error) fail(back, error.message);
   revalidatePath('/settlements');
   revalidatePath('/dashboard');
-  ok(back, `Recorded ₹${amount!.toLocaleString('en-IN')} received from ${department === 'scan' ? 'Scan Centre' : 'Pharmacy'}`);
+  ok(back, `Recorded ₹${amount!.toLocaleString('en-IN')} received from ${DEPT[department]}`);
 }
 
 export async function deletePartnerPayment(fd: FormData) {
@@ -257,15 +183,4 @@ export async function deletePartnerPayment(fd: FormData) {
   if (error) fail(back, error.message);
   revalidatePath('/settlements');
   ok(back, 'Payment entry removed');
-}
-
-/** Inline sign-in for the homepage: returns an error instead of redirecting to /login. */
-export async function signInInline(_prev: { error?: string } | null, fd: FormData) {
-  const email = str(fd, 'email');
-  const password = str(fd, 'password');
-  if (!email || !password) return { error: 'Enter your email and password' };
-  const supabase = await createClient();
-  const { error } = await supabase.auth.signInWithPassword({ email, password });
-  if (error) return { error: 'Wrong email or password' };
-  redirect('/dashboard');
 }
