@@ -40,7 +40,7 @@ export default async function Settlements({ searchParams }: { searchParams: Prom
     <div>
       <PageHeader title="Settlements" subtitle="The pharmacy and scan centre collect from patients themselves and hand over the clinic’s share. Track what each one owes.">
         <a href={`/api/export/settlements?from=${from}&to=${to}`} className="btn-ghost">
-          <Download size={16} /> Export
+          <Download size={16} /> Excel
         </a>
         <PrintButton />
       </PageHeader>

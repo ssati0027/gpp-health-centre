@@ -20,7 +20,7 @@ Other things it does:
 - **Closed days**: on Daily income, "Closed today? Mark it" records a day with no income, so it stops showing as missing.
 - **Missing days**: the dashboard lists earlier days a section forgot to enter; tap one to fill it in.
 - **Reports**: month-by-month chart against last year, average income per weekday, how patients paid, and a
-  calendar for each month (darker days earned more). Export to Excel downloads a CSV that opens in Excel.
+  calendar for each month (darker days earned more). Export to Excel downloads a real Excel file (summary, day-by-day and all-entries sheets).
 - **Passwords**: when the doctor creates a login or sets a new password, it is shown once with Copy and
   "Send on WhatsApp" buttons; it is never stored readable. Everyone can change their own password under
   My account (bottom-left menu, or the menu on phones).
