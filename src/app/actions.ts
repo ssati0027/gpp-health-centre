@@ -64,14 +64,28 @@ export async function saveDailyEntries(_prev: { error?: string } | null, fd: For
     const touched = str(fd, `${d}_touched`) === '1';
     if (!touched) continue; // leave untouched sections as they are
     if ([cash, upi, card].some((v) => !Number.isFinite(v) || v < 0)) return { error: `${DEPT[d]}: amounts must be 0 or more` };
-    const { error } = await supabase.rpc('save_daily_entry', {
-      p_date: date,
-      p_department: d,
-      p_cash: cash,
-      p_upi: upi,
-      p_card: card,
-      p_notes: str(fd, `${d}_notes`),
-    });
+    // scan centre with scan types: save the per-type counts and amounts with the day
+    const typeIds = d === 'scan' ? fd.getAll('scan_type_id').map(String) : [];
+    const items = typeIds
+      .map((id) => ({ type_id: id, scans: Math.round(num(fd, `scan_t_${id}_n`) ?? 0), amount: num(fd, `scan_t_${id}_amt`) ?? 0 }))
+      .filter((x) => x.scans > 0 || x.amount > 0);
+    if (items.some((x) => !Number.isFinite(x.scans) || !Number.isFinite(x.amount) || x.scans < 0 || x.amount < 0)) {
+      return { error: 'Scan Centre: scan counts and amounts must be 0 or more' };
+    }
+    const itemsTotal = items.reduce((s, x) => s + x.amount, 0);
+    if (items.length && Math.abs(itemsTotal - (cash + upi + card)) > 0.004) {
+      return { error: `Scan Centre: scan amounts add up to ₹${itemsTotal} but cash + UPI + card is ₹${cash + upi + card}. Make them match.` };
+    }
+    const { error } = typeIds.length
+      ? await supabase.rpc('save_scan_day', { p_date: date, p_cash: cash, p_upi: upi, p_card: card, p_notes: str(fd, `${d}_notes`), p_items: items })
+      : await supabase.rpc('save_daily_entry', {
+          p_date: date,
+          p_department: d,
+          p_cash: cash,
+          p_upi: upi,
+          p_card: card,
+          p_notes: str(fd, `${d}_notes`),
+        });
     if (error) return { error: `${DEPT[d]}: ${error.message}` };
     saved.push(DEPT[d]);
   }
@@ -88,6 +102,38 @@ export async function deleteDailyEntry(fd: FormData) {
   if (error) fail(`/entry?date=${date}`, error.message);
   revalidatePath('/dashboard');
   ok(`/entry?date=${date}`, 'Entry deleted');
+}
+
+// ---------- scan types (admin) ----------
+export async function saveScanType(fd: FormData) {
+  const { supabase } = await adminOnly();
+  const id = str(fd, 'id');
+  const name = str(fd, 'name');
+  const p = num(fd, 'pct');
+  if (!name) fail('/services', 'Enter a name for the scan type');
+  if (p !== null && (!Number.isFinite(p) || p < 0 || p > 100)) fail('/services', 'Clinic % must be between 0 and 100');
+  const row = { name, clinic_share_pct: p === null ? null : pct(p) };
+  if (id) {
+    const { error } = await supabase.from('scan_types').update(row).eq('id', id);
+    if (error) fail('/services', error.code === '23505' ? 'A scan type with that name already exists' : error.message);
+  } else {
+    const { data: last } = await supabase.from('scan_types').select('sort_order').order('sort_order', { ascending: false }).limit(1).maybeSingle();
+    const { error } = await supabase.from('scan_types').insert({ ...row, sort_order: (last?.sort_order ?? 0) + 1 });
+    if (error) fail('/services', error.code === '23505' ? 'A scan type with that name already exists' : error.message);
+  }
+  revalidatePath('/services');
+  revalidatePath('/entry');
+  ok('/services', id ? `${name} updated` : `${name} added`);
+}
+
+export async function toggleScanType(fd: FormData) {
+  const { supabase } = await adminOnly();
+  const active = str(fd, 'active') === 'true';
+  const { error } = await supabase.from('scan_types').update({ active }).eq('id', str(fd, 'id'));
+  if (error) fail('/services', error.message);
+  revalidatePath('/services');
+  revalidatePath('/entry');
+  ok('/services', active ? 'Scan type shown again' : 'Scan type hidden. Past figures are kept.');
 }
 
 // ---------- share settings (admin) ----------

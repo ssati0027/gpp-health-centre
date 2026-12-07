@@ -360,3 +360,71 @@ export function ReapplyShareButton({ code, pct, action }: { code: 'pharmacy' | '
     </Modal>
   );
 }
+
+export function ScanTypeButton({
+  t,
+  defaultPct,
+  action,
+}: {
+  t?: { id: string; name: string; clinic_share_pct: number | null };
+  defaultPct: number;
+  action: (fd: FormData) => void;
+}) {
+  return (
+    <Modal
+      title={t ? `Edit ${t.name}` : 'Add a scan type'}
+      description="Used by the scan centre in Daily income."
+      trigger={(open) =>
+        t ? (
+          <button type="button" onClick={open} className="btn-ghost btn-sm">
+            <Pencil size={13} /> Edit
+          </button>
+        ) : (
+          <button type="button" onClick={open} className="btn-primary btn-sm">
+            <Plus size={14} /> Add scan type
+          </button>
+        )
+      }
+    >
+      {(close) => (
+        <form action={action} className="space-y-4">
+          {t && <input type="hidden" name="id" value={t.id} />}
+          <div>
+            <label className="label" htmlFor="st-name">
+              Name
+            </label>
+            <input id="st-name" name="name" required defaultValue={t?.name} className="input" placeholder="e.g. CT Scan, Doppler, TMT" />
+          </div>
+          <div>
+            <label className="label" htmlFor="st-pct">
+              Clinic share for this scan
+            </label>
+            <div className="relative">
+              <input
+                id="st-pct"
+                name="pct"
+                type="number"
+                min="0"
+                max="100"
+                step="0.01"
+                defaultValue={t?.clinic_share_pct ?? ''}
+                placeholder={`${defaultPct} (scan centre default)`}
+                className="input pr-8 tabular"
+              />
+              <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-slate-400">%</span>
+            </div>
+            <p className="hint">Leave blank to use the scan centre’s {defaultPct}%. Days already entered keep the % they were saved with.</p>
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" onClick={close} className="btn-ghost">
+              Cancel
+            </button>
+            <SubmitButton pendingText="Saving…">
+              <Save size={16} /> {t ? 'Save' : 'Add'}
+            </SubmitButton>
+          </div>
+        </form>
+      )}
+    </Modal>
+  );
+}

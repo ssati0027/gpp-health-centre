@@ -2,7 +2,7 @@ import { AlertTriangle } from 'lucide-react';
 import { getSession, deptForRole, DEPT_LABEL } from '@/lib/auth';
 import { istToday, addDays, isClosed } from '@/lib/format';
 import { PageHeader } from '@/components/ui';
-import EntryForm, { type StripDay } from '@/components/EntryForm';
+import EntryForm, { type StripDay, type ScanType } from '@/components/EntryForm';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Daily income' };
@@ -21,10 +21,13 @@ export default async function Entry({ searchParams }: { searchParams: Promise<{ 
   const stripLen = isAdmin ? 14 : 4;
   const from = addDays(today, -(stripLen - 1));
 
-  const [day, recent, deps] = await Promise.all([
+  const wantScan = depts.includes('scan');
+  const [day, recent, deps, types, items] = await Promise.all([
     supabase.from('daily_entries').select('id, department, cash, upi, card, notes, clinic_share_pct').eq('entry_date', date),
     supabase.from('daily_entries').select('entry_date, department, total, notes').gte('entry_date', from).lte('entry_date', today),
     supabase.from('departments').select('code, default_clinic_share_pct'),
+    wantScan ? supabase.from('scan_types').select('id, name, clinic_share_pct, active, sort_order').order('sort_order') : Promise.resolve({ data: [] as any[], error: null }),
+    wantScan ? supabase.from('daily_scan_items').select('scan_type_id, scans, amount, clinic_share_pct').eq('entry_date', date) : Promise.resolve({ data: [] as any[], error: null }),
   ]);
 
   if (day.error) {
@@ -44,6 +47,12 @@ export default async function Entry({ searchParams }: { searchParams: Promise<{ 
   const existing = Object.fromEntries(((day.data ?? []) as any[]).map((e) => [e.department, e]));
   const pcts = Object.fromEntries(((deps.data ?? []) as any[]).map((d) => [d.code, Number(d.default_clinic_share_pct)]));
   const rows = (recent.data ?? []) as any[];
+  // scan types: the active ones, plus any hidden type that already has figures on this day
+  const itemRows = (items.error ? [] : items.data ?? []) as any[];
+  const scanItems = Object.fromEntries(itemRows.map((i) => [i.scan_type_id, { scans: Number(i.scans), amount: Number(i.amount), clinic_share_pct: Number(i.clinic_share_pct) }]));
+  const scanTypes: ScanType[] = ((types.error ? [] : types.data ?? []) as any[])
+    .filter((t) => t.active || scanItems[t.id])
+    .map((t) => ({ id: t.id, name: t.name, pct: t.clinic_share_pct == null ? null : Number(t.clinic_share_pct), active: t.active }));
   const strip: StripDay[] = Array.from({ length: stripLen }, (_, i) => {
     const d = addDays(today, -i);
     const rs = rows.filter((r) => r.entry_date === d && depts.includes(r.department));
@@ -63,7 +72,7 @@ export default async function Entry({ searchParams }: { searchParams: Promise<{ 
         }
       />
       <EntryForm
-        key={`${date}-${((day.data ?? []) as any[]).map((e) => e.id + e.cash + e.upi + e.card + e.notes).join()}`}
+        key={`${date}-${((day.data ?? []) as any[]).map((e) => e.id + e.cash + e.upi + e.card + e.notes).join()}-${itemRows.map((i) => i.scan_type_id + i.scans + i.amount).join()}`}
         date={date}
         today={today}
         depts={depts}
@@ -71,6 +80,8 @@ export default async function Entry({ searchParams }: { searchParams: Promise<{ 
         pcts={pcts}
         strip={strip}
         isAdmin={isAdmin}
+        scanTypes={scanTypes}
+        scanItems={scanItems}
       />
     </div>
   );

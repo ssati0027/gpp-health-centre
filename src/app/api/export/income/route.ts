@@ -136,6 +136,74 @@ export async function GET(req: NextRequest) {
     if (r > 5) daily.autoFilter = { from: { row: 4, column: 1 }, to: { row: r - 1, column: labels.length } };
   }
 
+  /* ---------- Scans by type (scan centre, once 007_scan_types.sql is run) ---------- */
+  if (depts.includes('scan')) {
+    const items: any[] = [];
+    let ok = true;
+    for (let page = 0; page < 20; page++) {
+      const { data, error } = await supabase
+        .from('daily_scan_items')
+        .select('entry_date, scan_type_id, scans, amount, clinic_share_amount')
+        .gte('entry_date', from)
+        .lte('entry_date', to)
+        .order('entry_date')
+        .range(page * 1000, page * 1000 + 999);
+      if (error) {
+        ok = false;
+        break;
+      }
+      items.push(...(data ?? []));
+      if (!data || data.length < 1000) break;
+    }
+    const { data: types } = ok ? await supabase.from('scan_types').select('id, name, sort_order').order('sort_order') : { data: null };
+    if (ok && items.length && types?.length) {
+      const used = (types as any[]).filter((t) => items.some((i) => i.scan_type_id === t.id));
+      const ws = wb.addWorksheet('Scans by type', { views: [{ state: 'frozen', ySplit: 4 }] });
+      const labels = ['Scan type', 'Scans', 'Amount', 'Per scan', 'Clinic share'];
+      title(ws, `Scan centre by scan type, ${period}`, 'Number of scans and amount collected for each type.', month ? labels.length : Math.max(labels.length, used.length + 1));
+      header(ws, 4, labels);
+      let r = 5;
+      for (const t of used) {
+        const ti = items.filter((i) => i.scan_type_id === t.id);
+        const row = ws.getRow(r);
+        row.getCell(1).value = t.name;
+        row.getCell(2).value = ti.reduce((a, i) => a + n(i.scans), 0);
+        row.getCell(3).value = ti.reduce((a, i) => a + n(i.amount), 0);
+        row.getCell(4).value = { formula: `IF(B${r}>0,C${r}/B${r},0)` };
+        row.getCell(5).value = ti.reduce((a, i) => a + n(i.clinic_share_amount), 0);
+        [3, 4, 5].forEach((c) => (row.getCell(c).numFmt = INR));
+        r++;
+      }
+      totalRow(ws, r, 5, r - 1, [2, 3, 5]);
+      ws.getRow(r).getCell(2).numFmt = '#,##0';
+      ws.getRow(r).getCell(4).value = { formula: `IF(B${r}>0,C${r}/B${r},0)` };
+      ws.getRow(r).getCell(4).numFmt = INR;
+
+      if (!month) {
+        // number of scans per month for each type
+        r += 3;
+        ws.getCell(r - 1, 1).value = 'Number of scans per month';
+        ws.getCell(r - 1, 1).font = { bold: true, size: 12 };
+        header(ws, r, ['Month', ...used.map((t: any) => t.name), 'All scans']);
+        const first = r + 1;
+        r++;
+        for (let m = 1; m <= 12; m++) {
+          const row = ws.getRow(r);
+          row.getCell(1).value = MONTHS[m - 1];
+          used.forEach((t: any, k: number) => {
+            row.getCell(2 + k).value = items.filter((i) => i.scan_type_id === t.id && Number(i.entry_date.slice(5, 7)) === m).reduce((a, i) => a + n(i.scans), 0);
+          });
+          row.getCell(used.length + 2).value = { formula: `SUM(B${r}:${col(used.length + 1)}${r})` };
+          row.getCell(used.length + 2).font = { bold: true };
+          r++;
+        }
+        totalRow(ws, r, first, r - 1, Array.from({ length: used.length + 1 }, (_, k) => k + 2));
+        for (let c = 2; c <= used.length + 2; c++) ws.getRow(r).getCell(c).numFmt = '#,##0';
+      }
+      ws.columns = Array.from({ length: Math.max(labels.length, used.length + 2) }, (_, i) => ({ width: i === 0 ? 18 : 14 }));
+    }
+  }
+
   /* ---------- Sheet 3: every entry as saved ---------- */
   const all = wb.addWorksheet('All entries', { views: [{ state: 'frozen', ySplit: 1 }] });
   {

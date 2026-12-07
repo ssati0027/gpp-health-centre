@@ -38,7 +38,7 @@ export default async function Dashboard() {
   const prevYearStart = `${y - 1}-01-01`;
   const prevYearSame = sameDayIn(y - 1, m - 1, d);
 
-  const [todayRes, mtd, pmtd, ytd, pytd, last30, bal] = await Promise.all([
+  const [todayRes, mtd, pmtd, ytd, pytd, last30, bal, scansToday] = await Promise.all([
     supabase.from('daily_entries').select('department, cash, upi, card, total, clinic_share_amount, notes').eq('entry_date', today),
     supabase.rpc('income_summary', { p_from: monthStart, p_to: today }),
     supabase.rpc('income_summary', { p_from: prevMonthStart, p_to: prevMonthSame }),
@@ -46,7 +46,9 @@ export default async function Dashboard() {
     supabase.rpc('income_summary', { p_from: prevYearStart, p_to: prevYearSame }),
     supabase.from('daily_entries').select('entry_date, department, total, notes').gte('entry_date', addDays(today, -29)).lte('entry_date', today),
     supabase.rpc('partner_balances'),
+    depts.includes('scan') ? supabase.from('daily_scan_items').select('scans').eq('entry_date', today) : Promise.resolve({ data: [] as any[], error: null }),
   ]);
+  const scanCountToday = ((scansToday.error ? [] : scansToday.data ?? []) as any[]).reduce((a, r) => a + Number(r.scans), 0);
 
   const firstName = profile.full_name.match(/^dr\.?\s/i) ? profile.full_name.split(' ').slice(0, 2).join(' ') : profile.full_name.split(' ')[0];
 
@@ -134,7 +136,10 @@ export default async function Dashboard() {
                     <DoorClosed size={14} /> Closed today
                   </div>
                 ) : r ? (
-                  <div className="mt-0.5 text-lg font-semibold tabular text-slate-900">{inr0(r.total)}</div>
+                  <div className="mt-0.5 flex items-baseline gap-2">
+                    <span className="text-lg font-semibold tabular text-slate-900">{inr0(r.total)}</span>
+                    {dep === 'scan' && scanCountToday > 0 && <span className="text-xs text-slate-500">{scanCountToday} scans</span>}
+                  </div>
                 ) : (
                   <div className="mt-1 inline-flex items-center gap-1 text-sm text-amber-600">
                     <CircleDashed size={14} /> Not entered

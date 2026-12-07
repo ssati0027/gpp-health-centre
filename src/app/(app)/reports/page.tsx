@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { ChevronLeft, ChevronRight, Download, IndianRupee, Building2, Trophy, TrendingUp, AlertTriangle, X, CalendarDays, Wallet } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Download, IndianRupee, Building2, Trophy, TrendingUp, AlertTriangle, X, CalendarDays, Wallet, ScanLine } from 'lucide-react';
 import { getSession, DEPT_LABEL, deptForRole } from '@/lib/auth';
 import { inr0, istToday, isClosed } from '@/lib/format';
 import { PageHeader, Kpi } from '@/components/ui';
@@ -52,7 +52,11 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
     const last = new Date(Date.UTC(year - 1, thisMonth, 0)).getUTCDate();
     return `${year - 1}-${String(thisMonth).padStart(2, '0')}-${String(Math.min(Number(today.slice(8, 10)), last)).padStart(2, '0')}`;
   })();
-  const [cur, prev, days, partial, yearDays] = await Promise.all([
+  const showScan = isAdmin || own === 'scan';
+  const periodFrom = month ? monthFrom! : `${year}-01-01`;
+  const periodTo = month ? (monthTo! < today ? monthTo! : today) : isCurrent ? today : `${year}-12-31`;
+  const lastYear = (d: string) => `${Number(d.slice(0, 4)) - 1}${d.slice(4)}`.replace(/-02-29$/, '-02-28');
+  const [cur, prev, days, partial, yearDays, scanNow, scanPrev] = await Promise.all([
     supabase.rpc('income_monthly', { p_year: year }),
     supabase.rpc('income_monthly', { p_year: year - 1 }),
     month
@@ -60,6 +64,8 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
       : Promise.resolve({ data: [] as any[] }),
     isCurrent ? supabase.rpc('income_summary', { p_from: partialFrom, p_to: partialTo }) : Promise.resolve({ data: [] as any[] }),
     all((a, b) => supabase.from('daily_entries').select('entry_date, total').gte('entry_date', `${year}-01-01`).lte('entry_date', `${year}-12-31`).order('entry_date').range(a, b)),
+    showScan ? supabase.rpc('scan_type_summary', { p_from: periodFrom, p_to: periodTo }) : Promise.resolve({ data: null, error: null }),
+    showScan ? supabase.rpc('scan_type_summary', { p_from: lastYear(periodFrom), p_to: lastYear(periodTo) }) : Promise.resolve({ data: null, error: null }),
   ]);
 
   if (cur.error) {
@@ -135,6 +141,14 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
         return { date: d, total, state: rows.length < depts.length && d !== today ? ('partial' as const) : ('entered' as const) };
       })
     : [];
+
+  const ST = ((scanNow.error ? [] : scanNow.data ?? []) as any[]).filter((t) => t.active || Number(t.scans) > 0 || Number(t.amount) > 0);
+  const STp = (scanPrev.error ? [] : scanPrev.data ?? []) as any[];
+  const stScans = ST.reduce((a, t) => a + Number(t.scans), 0);
+  const stAmount = ST.reduce((a, t) => a + Number(t.amount), 0);
+  const stShare = ST.reduce((a, t) => a + Number(t.clinic_share), 0);
+  const stPrevScans = STp.reduce((a, t) => a + Number(t.scans), 0);
+  const scanPeriodLabel = month ? `${MONTHS[month - 1]} ${year}` : isCurrent ? `${year} so far` : String(year);
 
   const exportHref = `/api/export/income?year=${year}${month ? `&month=${month}` : ''}`;
 
@@ -294,6 +308,88 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
           </table>
         </div>
       </section>
+
+      {showScan && !scanNow.error && ST.length > 0 && (
+        <section className="card overflow-hidden">
+          <div className="card-head">
+            <div>
+              <div className="flex items-center gap-2 card-title">
+                <ScanLine size={16} className="text-slate-400" /> Scan centre by scan type
+              </div>
+              <div className="card-sub">
+                {scanPeriodLabel}
+                {month ? '' : ' · tap a month above to see one month'}
+              </div>
+            </div>
+            <div className="text-right text-sm">
+              <div className="font-semibold tabular text-slate-900">{stScans.toLocaleString('en-IN')} scans</div>
+              {stPrevScans > 0 && <div className="text-xs"><Change v={pctChange(stScans, stPrevScans)} /> <span className="text-slate-500">vs last year</span></div>}
+            </div>
+          </div>
+          {stScans + stAmount > 0 ? (
+            <div className="overflow-x-auto">
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>Scan type</th>
+                    <th className="num">Scans</th>
+                    <th className="num">Amount</th>
+                    <th className="num max-sm:hidden">Per scan</th>
+                    <th className="num max-md:hidden">Clinic share</th>
+                    <th className="max-md:hidden w-[22%]">Share of scan income</th>
+                    {stPrevScans > 0 && <th className="num max-sm:hidden">Scans last year</th>}
+                  </tr>
+                </thead>
+                <tbody>
+                  {ST.map((t) => {
+                    const p = STp.find((x) => x.scan_type_id === t.scan_type_id);
+                    const share = stAmount ? (Number(t.amount) / stAmount) * 100 : 0;
+                    return (
+                      <tr key={t.scan_type_id}>
+                        <td className={`font-medium ${t.active ? 'text-slate-900' : 'text-slate-500'}`}>
+                          {t.name}
+                          {!t.active && <span className="ml-1.5 text-xs font-normal text-slate-400">hidden</span>}
+                        </td>
+                        <td className="num font-semibold text-slate-900">{Number(t.scans).toLocaleString('en-IN')}</td>
+                        <td className="num">{inr0(t.amount)}</td>
+                        <td className="num max-sm:hidden text-slate-500">{Number(t.scans) ? inr0(Number(t.amount) / Number(t.scans)) : '—'}</td>
+                        <td className="num max-md:hidden text-brand-700">{inr0(t.clinic_share)}</td>
+                        <td className="max-md:hidden">
+                          <div className="flex items-center gap-2">
+                            <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100">
+                              <div className="h-full rounded-full" style={{ width: `${share}%`, background: DEPT_COLOR.scan }} />
+                            </div>
+                            <span className="w-9 text-right text-xs tabular text-slate-500">{Math.round(share)}%</span>
+                          </div>
+                        </td>
+                        {stPrevScans > 0 && (
+                          <td className="num max-sm:hidden text-slate-500">
+                            {p ? Number(p.scans).toLocaleString('en-IN') : '—'}
+                          </td>
+                        )}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+                <tfoot>
+                  <tr>
+                    <td>Total</td>
+                    <td className="num">{stScans.toLocaleString('en-IN')}</td>
+                    <td className="num">{inr0(stAmount)}</td>
+                    <td className="num max-sm:hidden">{stScans ? inr0(stAmount / stScans) : '—'}</td>
+                    <td className="num max-md:hidden text-brand-700">{inr0(stShare)}</td>
+                    <td className="max-md:hidden" />
+                    {stPrevScans > 0 && <td className="num max-sm:hidden">{stPrevScans.toLocaleString('en-IN')}</td>}
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          ) : (
+            <p className="px-5 py-6 text-sm text-slate-500">No scans entered by type for this period yet. The scan centre fills them in on Daily income.</p>
+          )}
+        </section>
+      )}
+
 
       {month && (
         <section id="days" className="card scroll-mt-20 overflow-hidden">

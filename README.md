@@ -21,6 +21,9 @@ Other things it does:
 - **Missing days**: the dashboard lists earlier days a section forgot to enter; tap one to fill it in.
 - **Reports**: month-by-month chart against last year, average income per weekday, how patients paid, and a
   calendar for each month (darker days earned more). Export to Excel downloads a real Excel file (summary, day-by-day and all-entries sheets).
+- **Scan types**: the scan centre enters the number of scans and amount for each scan type (X-Ray, Ultrasound,
+  ECG, Echo to start), plus how it was paid. Each type can have its own clinic % (Share settings > Scan types);
+  blank means the scan centre's default %. Reports and the Excel export show scans and income by type.
 - **Passwords**: when the doctor creates a login or sets a new password, it is shown once with Copy and
   "Send on WhatsApp" buttons; it is never stored readable. Everyone can change their own password under
   My account (bottom-left menu, or the menu on phones).
@@ -36,7 +39,7 @@ The pharmacy and scan centre collect from patients themselves; the doctor record
 ## Setup
 
 1. **Supabase**: create a free project at supabase.com.
-   - SQL Editor: run `supabase/schema.sql`, then `supabase/005_daily_income.sql`.
+   - SQL Editor: run `supabase/schema.sql`, then `supabase/005_daily_income.sql`, then `supabase/007_scan_types.sql`.
    - Optional sample data: `supabase/demo_data.sql` adds 2 years of dummy entries; `supabase/demo_data_remove.sql`
      removes only those (real entries are kept).
    - Optional cleanup: `supabase/006_remove_patient_tables.sql` deletes the old patient, billing, scan report and
