@@ -74,3 +74,7 @@ export function amountInWords(amount: number) {
   if (paise) out += `${out ? ' and ' : ''}${two(paise)} Paise`;
   return `${out} Only`;
 }
+
+/** Note saved on a day a section was closed (zero income, but counts as entered). */
+export const CLOSED_NOTE = 'Closed';
+export const isClosed = (r: { notes?: string | null; total?: number | string | null }) => r?.notes === CLOSED_NOTE && !Number(r?.total);

@@ -1,15 +1,27 @@
 import Link from 'next/link';
-import { ChevronLeft, ChevronRight, Download, IndianRupee, Building2, Trophy, TrendingUp, AlertTriangle, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Download, IndianRupee, Building2, Trophy, TrendingUp, AlertTriangle, X, CalendarDays, Wallet } from 'lucide-react';
 import { getSession, DEPT_LABEL, deptForRole } from '@/lib/auth';
-import { inr0, istToday } from '@/lib/format';
+import { inr0, istToday, isClosed } from '@/lib/format';
 import { PageHeader, Kpi } from '@/components/ui';
-import { YearChart } from '@/components/DashboardCharts';
+import { YearChart, HBarList } from '@/components/DashboardCharts';
+import MonthCalendar, { type CalDay } from '@/components/MonthCalendar';
 import { DEPT_COLOR } from '@/lib/colors';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Reports' };
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+/** Fetch every row of a query in pages of 1000 (Supabase's default limit). */
+async function all(make: (from: number, to: number) => PromiseLike<{ data: any[] | null }>) {
+  const out: any[] = [];
+  for (let i = 0; i < 20; i++) {
+    const { data } = await make(i * 1000, i * 1000 + 999);
+    out.push(...(data ?? []));
+    if (!data || data.length < 1000) break;
+  }
+  return out;
+}
 const pctChange = (cur: number, prev: number) => (prev > 0 ? ((cur - prev) / prev) * 100 : null);
 
 function Change({ v }: { v: number | null }) {
@@ -40,13 +52,14 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
     const last = new Date(Date.UTC(year - 1, thisMonth, 0)).getUTCDate();
     return `${year - 1}-${String(thisMonth).padStart(2, '0')}-${String(Math.min(Number(today.slice(8, 10)), last)).padStart(2, '0')}`;
   })();
-  const [cur, prev, days, partial] = await Promise.all([
+  const [cur, prev, days, partial, yearDays] = await Promise.all([
     supabase.rpc('income_monthly', { p_year: year }),
     supabase.rpc('income_monthly', { p_year: year - 1 }),
     month
-      ? supabase.from('daily_entries').select('entry_date, department, cash, upi, card, total, clinic_share_amount').gte('entry_date', monthFrom!).lte('entry_date', monthTo!).order('entry_date')
+      ? supabase.from('daily_entries').select('entry_date, department, cash, upi, card, total, clinic_share_amount, notes').gte('entry_date', monthFrom!).lte('entry_date', monthTo!).order('entry_date')
       : Promise.resolve({ data: [] as any[] }),
     isCurrent ? supabase.rpc('income_summary', { p_from: partialFrom, p_to: partialTo }) : Promise.resolve({ data: [] as any[] }),
+    all((a, b) => supabase.from('daily_entries').select('entry_date, total').gte('entry_date', `${year}-01-01`).lte('entry_date', `${year}-12-31`).order('entry_date').range(a, b)),
   ]);
 
   if (cur.error) {
@@ -91,6 +104,37 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
   const dayList = month ? Array.from({ length: Number(monthTo!.slice(8, 10)) }, (_, i) => `${monthFrom!.slice(0, 8)}${String(i + 1).padStart(2, '0')}`).filter((d) => d <= today) : [];
   const dval = (d: string, dep: string | null, k = 'total') => D.filter((r) => r.entry_date === d && (!dep || r.department === dep)).reduce((s, r) => s + Number(r[k] ?? 0), 0);
   const hasDay = (d: string, dep: string) => D.some((r) => r.entry_date === d && r.department === dep);
+
+  // average income per weekday across the year (days with income only)
+  const perDate = new Map<string, number>();
+  for (const r of yearDays) perDate.set(r.entry_date, (perDate.get(r.entry_date) ?? 0) + Number(r.total));
+  const wk = WEEKDAYS.map(() => ({ sum: 0, n: 0 }));
+  for (const [d, t] of perDate) {
+    if (t <= 0) continue;
+    const i = (new Date(d + 'T00:00:00').getDay() + 6) % 7;
+    wk[i].sum += t;
+    wk[i].n += 1;
+  }
+  const weekday = WEEKDAYS.map((w, i) => ({ name: w, amount: wk[i].n ? wk[i].sum / wk[i].n : 0, note: wk[i].n ? `${wk[i].n} days` : undefined }));
+  const busiest = weekday.reduce((b, x) => (x.amount > b.amount ? x : b), weekday[0]);
+  const quietest = weekday.filter((x) => x.amount > 0).reduce((b, x) => (x.amount < b.amount ? x : b), busiest);
+  const modes = [
+    { name: 'UPI', amount: C.reduce((s, r) => s + Number(r.upi ?? 0), 0) },
+    { name: 'Cash', amount: C.reduce((s, r) => s + Number(r.cash ?? 0), 0) },
+    { name: 'Card', amount: C.reduce((s, r) => s + Number(r.card ?? 0), 0) },
+  ].sort((a, b) => b.amount - a.amount);
+
+  const cal: CalDay[] = month
+    ? Array.from({ length: Number(monthTo!.slice(8, 10)) }, (_, i) => {
+        const d = `${monthFrom!.slice(0, 8)}${String(i + 1).padStart(2, '0')}`;
+        if (d > today) return { date: d, total: 0, state: 'future' as const };
+        const rows = D.filter((r) => r.entry_date === d);
+        const total = rows.reduce((s, r) => s + Number(r.total), 0);
+        if (!rows.length) return { date: d, total, state: d === today ? ('future' as const) : ('missing' as const) };
+        if (rows.every((r) => isClosed(r))) return { date: d, total, state: 'closed' as const };
+        return { date: d, total, state: rows.length < depts.length && d !== today ? ('partial' as const) : ('entered' as const) };
+      })
+    : [];
 
   const exportHref = `/api/export/income?year=${year}${month ? `&month=${month}` : ''}`;
 
@@ -150,6 +194,41 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
         </div>
       </section>
 
+      {perDate.size > 0 && (
+        <section className="grid gap-4 lg:grid-cols-2">
+          <div className="card">
+            <div className="card-head">
+              <div>
+                <div className="flex items-center gap-2 card-title">
+                  <CalendarDays size={16} className="text-slate-400" /> Average day, by weekday
+                </div>
+                <div className="card-sub">
+                  {busiest.amount > 0 && quietest !== busiest
+                    ? `Busiest: ${busiest.name}s · Quietest: ${quietest.name}s`
+                    : `Average income on days with entries, ${year}`}
+                </div>
+              </div>
+            </div>
+            <div className="p-5">
+              <HBarList items={weekday} showShare={false} />
+            </div>
+          </div>
+          <div className="card">
+            <div className="card-head">
+              <div>
+                <div className="flex items-center gap-2 card-title">
+                  <Wallet size={16} className="text-slate-400" /> How patients paid
+                </div>
+                <div className="card-sub">{isCurrent ? `${year} so far` : year}</div>
+              </div>
+            </div>
+            <div className="p-5">
+              <HBarList items={modes} />
+            </div>
+          </div>
+        </section>
+      )}
+
       <section className="card overflow-hidden">
         <div className="card-head">
           <div>
@@ -164,7 +243,7 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
                 <th>Month</th>
                 {depts.length > 1 && depts.map((d) => <th key={d} className="num max-md:hidden">{DEPT_LABEL[d]}</th>)}
                 <th className="num">Total</th>
-                <th className="num">{isAdmin ? 'Clinic earnings' : 'Clinic share'}</th>
+                <th className="num max-sm:hidden">{isAdmin ? 'Clinic earnings' : 'Clinic share'}</th>
                 {hasLast && <th className="num max-sm:hidden">{year - 1}</th>}
                 {hasLast && <th className="num">Change</th>}
               </tr>
@@ -186,7 +265,7 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
                     </td>
                     {depts.length > 1 && depts.map((d) => <td key={d} className="num max-md:hidden text-slate-600">{val(C, m, d) ? inr0(val(C, m, d)) : '—'}</td>)}
                     <td className="num font-semibold text-slate-900">{t ? inr0(t) : '—'}</td>
-                    <td className="num text-brand-700">{t ? inr0(val(C, m, null, 'clinic_share')) : '—'}</td>
+                    <td className="num max-sm:hidden text-brand-700">{t ? inr0(val(C, m, null, 'clinic_share')) : '—'}</td>
                     {hasLast && (
                       <td className="num max-sm:hidden text-slate-500">
                         {cmp(m) ? inr0(cmp(m)) : '—'}
@@ -203,7 +282,7 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
                 <td>Total</td>
                 {depts.length > 1 && depts.map((d) => <td key={d} className="num max-md:hidden">{inr0(months.reduce((s, m) => s + val(C, m, d), 0))}</td>)}
                 <td className="num">{inr0(months.reduce((s, m) => s + val(C, m, null), 0))}</td>
-                <td className="num text-brand-700">{inr0(months.reduce((s, m) => s + val(C, m, null, 'clinic_share'), 0))}</td>
+                <td className="num max-sm:hidden text-brand-700">{inr0(months.reduce((s, m) => s + val(C, m, null, 'clinic_share'), 0))}</td>
                 {hasLast && <td className="num max-sm:hidden">{inr0(lastComparable)}</td>}
                 {hasLast && (
                   <td className="num">
@@ -223,18 +302,21 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
               <div className="card-title">
                 {MONTHS[month - 1]} {year}, day by day
               </div>
-              <div className="card-sub">{isAdmin ? 'Tap a date to correct it' : 'Daily totals'}</div>
+              <div className="card-sub">{isAdmin ? 'Darker days earned more. Tap a day to open or correct it.' : 'Darker days earned more.'}</div>
             </div>
             <Link href={`/reports?year=${year}`} scroll={false} className="icon-btn" aria-label="Close">
               <X size={17} />
             </Link>
+          </div>
+          <div className="border-b border-slate-100 p-4 sm:p-5">
+            <MonthCalendar days={cal} linkDays={isAdmin} />
           </div>
           <div className="overflow-x-auto">
             <table className="table">
               <thead>
                 <tr>
                   <th>Date</th>
-                  {depts.length > 1 && depts.map((d) => <th key={d} className="num">{DEPT_LABEL[d]}</th>)}
+                  {depts.length > 1 && depts.map((d) => <th key={d} className="num max-sm:hidden">{DEPT_LABEL[d]}</th>)}
                   <th className="num max-md:hidden">Cash</th>
                   <th className="num max-md:hidden">UPI</th>
                   <th className="num max-md:hidden">Card</th>
@@ -258,7 +340,7 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
                       </td>
                       {depts.length > 1 &&
                         depts.map((dep) => (
-                          <td key={dep} className="num">
+                          <td key={dep} className="num max-sm:hidden">
                             {hasDay(d, dep) ? inr0(dval(d, dep)) : <span className="text-xs text-slate-300">—</span>}
                           </td>
                         ))}
@@ -273,7 +355,7 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
               <tfoot>
                 <tr>
                   <td>Total</td>
-                  {depts.length > 1 && depts.map((dep) => <td key={dep} className="num">{inr0(D.filter((r) => r.department === dep).reduce((s, r) => s + Number(r.total), 0))}</td>)}
+                  {depts.length > 1 && depts.map((dep) => <td key={dep} className="num max-sm:hidden">{inr0(D.filter((r) => r.department === dep).reduce((s, r) => s + Number(r.total), 0))}</td>)}
                   <td className="num max-md:hidden">{inr0(D.reduce((s, r) => s + Number(r.cash), 0))}</td>
                   <td className="num max-md:hidden">{inr0(D.reduce((s, r) => s + Number(r.upi), 0))}</td>
                   <td className="num max-md:hidden">{inr0(D.reduce((s, r) => s + Number(r.card), 0))}</td>

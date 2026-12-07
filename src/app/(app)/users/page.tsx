@@ -65,7 +65,7 @@ export default async function Users() {
                     <td className="max-xl:hidden whitespace-nowrap text-slate-500">{fmtDate(u.created_at)}</td>
                     <td>
                       <div className="flex justify-end gap-1.5">
-                        <ResetPasswordButton id={u.id} name={u.full_name} action={resetPassword} />
+                        <ResetPasswordButton id={u.id} name={u.full_name} email={u.email ?? ''} action={resetPassword} />
                         {!me &&
                           (u.active ? (
                             <ConfirmAction
@@ -74,7 +74,7 @@ export default async function Users() {
                               label="Deactivate"
                               icon={<UserX size={13} />}
                               title={`Deactivate ${u.full_name}?`}
-                              text="They lose access to all data immediately, until you reactivate them. Their past bills and uploads are kept."
+                              text="They lose access to all data immediately, until you reactivate them. Their past entries are kept."
                               confirmLabel="Deactivate"
                               danger
                               className="btn-ghost btn-sm text-red-600 hover:bg-red-50"

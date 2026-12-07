@@ -122,14 +122,14 @@ export function Kpi({
         {Icon && <Icon size={15} className="shrink-0 text-slate-400" />}
       </div>
       <div className="mt-1.5 text-xl font-semibold leading-tight tracking-tight text-slate-900 tabular">{value}</div>
-      <div className="mt-1 flex min-h-4 items-center gap-2 truncate text-xs">
+      <div className="mt-1 flex min-h-4 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
         {delta != null && Number.isFinite(delta) && (
-          <span className={`inline-flex items-center gap-0.5 font-medium ${delta >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
+          <span className={`inline-flex shrink-0 items-center gap-0.5 font-medium ${delta >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
             {delta >= 0 ? <TrendingUp size={13} /> : <TrendingDown size={13} />}
             {Math.abs(delta).toFixed(0)}%
           </span>
         )}
-        {sub && <span className="text-slate-500">{sub}</span>}
+        {sub && <span className="min-w-0 text-slate-500">{sub}</span>}
       </div>
     </div>
   );

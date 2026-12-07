@@ -1,7 +1,7 @@
 import Link from 'next/link';
-import { IndianRupee, CalendarRange, Building2, HandCoins, ArrowRight, AlertTriangle, Plus, CheckCircle2, CircleDashed } from 'lucide-react';
+import { IndianRupee, CalendarRange, Building2, HandCoins, ArrowRight, AlertTriangle, Plus, CheckCircle2, CircleDashed, DoorClosed, CalendarX2 } from 'lucide-react';
 import { getSession, DEPT_LABEL, deptForRole } from '@/lib/auth';
-import { inr0, istToday, addDays } from '@/lib/format';
+import { inr0, istToday, addDays, isClosed } from '@/lib/format';
 import { PageHeader, Kpi } from '@/components/ui';
 import { DailyChart, HBarList } from '@/components/DashboardCharts';
 import { DEPT_COLOR } from '@/lib/colors';
@@ -39,12 +39,12 @@ export default async function Dashboard() {
   const prevYearSame = sameDayIn(y - 1, m - 1, d);
 
   const [todayRes, mtd, pmtd, ytd, pytd, last30, bal] = await Promise.all([
-    supabase.from('daily_entries').select('department, cash, upi, card, total, clinic_share_amount').eq('entry_date', today),
+    supabase.from('daily_entries').select('department, cash, upi, card, total, clinic_share_amount, notes').eq('entry_date', today),
     supabase.rpc('income_summary', { p_from: monthStart, p_to: today }),
     supabase.rpc('income_summary', { p_from: prevMonthStart, p_to: prevMonthSame }),
     supabase.rpc('income_summary', { p_from: yearStart, p_to: today }),
     supabase.rpc('income_summary', { p_from: prevYearStart, p_to: prevYearSame }),
-    supabase.from('daily_entries').select('entry_date, department, total').gte('entry_date', addDays(today, -29)).lte('entry_date', today),
+    supabase.from('daily_entries').select('entry_date, department, total, notes').gte('entry_date', addDays(today, -29)).lte('entry_date', today),
     supabase.rpc('partner_balances'),
   ]);
 
@@ -90,6 +90,13 @@ export default async function Dashboard() {
     { name: 'Card', amount: sum(M, 'card') },
   ].sort((a, b) => b.amount - a.amount);
   const missing = depts.filter((dep) => !todayRows.find((r) => r.department === dep));
+  // earlier days with a section not entered (partners can only fix the last 3 days themselves)
+  const L30 = (last30.data ?? []) as any[];
+  const lookback = isAdmin ? 14 : 3;
+  const gaps = Array.from({ length: lookback }, (_, i) => addDays(today, -(i + 1)))
+    .map((day) => ({ day, depts: depts.filter((dep) => !L30.some((r) => r.entry_date === day && r.department === dep)) }))
+    .filter((g) => g.depts.length);
+  const shortDay = (d: string) => new Date(d + 'T00:00:00').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
 
   return (
     <div className="space-y-6">
@@ -113,16 +120,20 @@ export default async function Dashboard() {
             </span>
           )}
         </div>
-        <div className={`grid divide-slate-100 max-sm:divide-y sm:divide-x ${depts.length > 1 ? 'sm:grid-cols-4' : 'sm:grid-cols-2'}`}>
+        <div className={`grid grid-cols-2 gap-px bg-slate-100 ${depts.length > 1 ? 'sm:grid-cols-4' : ''}`}>
           {depts.map((dep) => {
             const r = todayRows.find((x) => x.department === dep);
             return (
-              <Link key={dep} href="/entry" className="px-4 py-3 transition hover:bg-slate-50">
+              <Link key={dep} href="/entry" className="bg-white px-4 py-3 transition hover:bg-slate-50">
                 <div className="flex items-center gap-1.5 text-xs font-medium text-slate-500">
                   <span className="h-2 w-2 rounded-sm" style={{ background: DEPT_COLOR[dep] }} />
                   {DEPT_LABEL[dep]}
                 </div>
-                {r ? (
+                {r && isClosed(r) ? (
+                  <div className="mt-1 inline-flex items-center gap-1 text-sm text-slate-500">
+                    <DoorClosed size={14} /> Closed today
+                  </div>
+                ) : r ? (
                   <div className="mt-0.5 text-lg font-semibold tabular text-slate-900">{inr0(r.total)}</div>
                 ) : (
                   <div className="mt-1 inline-flex items-center gap-1 text-sm text-amber-600">
@@ -132,11 +143,39 @@ export default async function Dashboard() {
               </Link>
             );
           })}
-          <div className="bg-slate-50/70 px-4 py-3">
+          <div className="bg-slate-50 px-4 py-3">
             <div className="text-xs font-medium text-slate-500">{isAdmin ? 'Clinic earnings today' : 'Clinic share today'}</div>
             <div className="mt-0.5 text-lg font-semibold tabular text-brand-700">{inr0(sum(todayRows, 'clinic_share_amount'))}</div>
           </div>
         </div>
+        {gaps.length > 0 && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-amber-100 bg-amber-50/60 px-4 py-2.5 text-[13px]">
+            <span className="inline-flex items-center gap-1.5 font-medium text-amber-800">
+              <CalendarX2 size={15} /> {gaps.length === 1 ? '1 earlier day' : `${gaps.length} earlier days`} not entered
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {gaps.slice(0, 6).map((g) => (
+                <Link
+                  key={g.day}
+                  href={`/entry?date=${g.day}`}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-amber-200 bg-white px-2 py-0.5 text-xs text-slate-700 transition hover:border-amber-300 hover:text-slate-900"
+                  title={g.depts.map((x) => DEPT_LABEL[x]).join(', ')}
+                >
+                  {shortDay(g.day)}
+                  {depts.length > 1 && (
+                    <span className="flex gap-0.5">
+                      {g.depts.map((x) => (
+                        <span key={x} className="h-1.5 w-1.5 rounded-full" style={{ background: DEPT_COLOR[x] }} />
+                      ))}
+                    </span>
+                  )}
+                </Link>
+              ))}
+              {gaps.length > 6 && <span className="self-center text-xs text-amber-700">+{gaps.length - 6} more</span>}
+            </div>
+            <span className="text-xs text-amber-700/80 sm:ml-auto">Closed that day? Open it and mark it closed.</span>
+          </div>
+        )}
       </section>
 
       {/* KPIs */}

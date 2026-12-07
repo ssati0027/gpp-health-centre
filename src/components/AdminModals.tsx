@@ -1,121 +1,101 @@
 'use client';
 
-import { Plus, Pencil, KeyRound, Save, UserPlus } from 'lucide-react';
+import { useActionState, useState } from 'react';
+import { Plus, Pencil, KeyRound, Save, UserPlus, Wand2, Copy, Check, MessageCircle, AlertCircle, ShieldCheck } from 'lucide-react';
 import { Modal } from './client-ui';
 import SubmitButton from './SubmitButton';
+import type { CredState } from '@/app/actions';
 
-const LABEL: Record<string, string> = { clinic: 'Clinic', pharmacy: 'Pharmacy', scan: 'Scan Centre' };
+type CredAction = (prev: CredState, fd: FormData) => Promise<CredState>;
 
-function ServiceFields({ s, dept, defaultPct }: { s?: any; dept: string; defaultPct: number }) {
+/** Readable random password, e.g. "kx7m-p4tq-9hwe" (no 0/o/1/l to avoid mix-ups). */
+function makePassword() {
+  const chars = 'abcdefghijkmnpqrstuvwxyz23456789';
+  const a = new Uint32Array(12);
+  crypto.getRandomValues(a);
+  const s = Array.from(a, (n) => chars[n % chars.length]).join('');
+  return `${s.slice(0, 4)}-${s.slice(4, 8)}-${s.slice(8)}`;
+}
+
+function PasswordField({ id }: { id: string }) {
+  const [v, setV] = useState('');
   return (
-    <div className="space-y-4">
-      <input type="hidden" name="department" value={dept} />
-      {s && <input type="hidden" name="id" value={s.id} />}
-      <div>
-        <label className="label" htmlFor="svc-name">
-          Service or item name
-        </label>
-        <input id="svc-name" name="name" required defaultValue={s?.name} className="input" placeholder="e.g. Dressing - large" />
+    <div>
+      <label className="label" htmlFor={id}>
+        Password
+      </label>
+      <div className="flex gap-2">
+        <input id={id} name="password" type="text" minLength={8} required value={v} onChange={(e) => setV(e.target.value)} className="input font-mono" autoComplete="new-password" spellCheck={false} />
+        <button type="button" onClick={() => setV(makePassword())} className="btn-ghost shrink-0">
+          <Wand2 size={15} /> Generate
+        </button>
       </div>
-      <div className="grid grid-cols-2 gap-4">
-        <div>
-          <label className="label" htmlFor="svc-price">
-            Price
-          </label>
-          <div className="relative">
-            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-slate-400">₹</span>
-            <input id="svc-price" name="price" type="number" min="0" step="any" defaultValue={s ? Number(s.price) : ''} className="input pl-7 tabular" />
-          </div>
-          <p className="hint">Can be changed on each bill.</p>
-        </div>
-        <div>
-          <label className="label" htmlFor="svc-pct">
-            Clinic share
-          </label>
-          <div className="relative">
-            <input
-              id="svc-pct"
-              name="pct"
-              type="number"
-              min="0"
-              max="100"
-              step="0.01"
-              defaultValue={s?.clinic_share_pct ?? ''}
-              placeholder={String(defaultPct)}
-              className="input pr-8 tabular"
-            />
-            <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-slate-400">%</span>
-          </div>
-          <p className="hint">Leave empty to use the {LABEL[dept]} default ({defaultPct}%).</p>
-        </div>
-      </div>
-      {s && (
-        <label className="flex cursor-pointer items-center justify-between rounded-lg border border-slate-200 px-3.5 py-3">
-          <span>
-            <span className="block text-sm font-medium text-slate-800">Available for billing</span>
-            <span className="block text-xs text-slate-500">Turn off to hide it from new bills. Old bills are not affected.</span>
-          </span>
-          <input type="checkbox" name="active" defaultChecked={s.active} className="peer sr-only" />
-          <span className="relative h-6 w-11 shrink-0 rounded-full bg-slate-300 transition after:absolute after:left-0.5 after:top-0.5 after:h-5 after:w-5 after:rounded-full after:bg-white after:shadow after:transition peer-checked:bg-brand-600 peer-checked:after:translate-x-5" />
-        </label>
-      )}
+      <p className="hint">At least 8 characters. You will see it once more after saving, to copy or send on WhatsApp.</p>
     </div>
   );
 }
 
-export function AddServiceButton({ dept, defaultPct, action }: { dept: string; defaultPct: number; action: (fd: FormData) => void }) {
+/** Shown once after creating a login or setting a password. Nothing here is stored. */
+function Credentials({ c, close }: { c: NonNullable<NonNullable<CredState>['done']>; close: () => void }) {
+  const [copied, setCopied] = useState(false);
+  const site = typeof window !== 'undefined' ? window.location.origin : '';
+  const text = `GPP Health Centre login\n${site}\n\nEmail: ${c.email}\nPassword: ${c.password}\n\nPlease change your password after signing in (menu > My account).`;
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {}
+  };
   return (
-    <Modal
-      title={`Add ${LABEL[dept]} service`}
-      trigger={(open) => (
-        <button type="button" onClick={open} className="btn-primary">
-          <Plus size={16} /> Add service
-        </button>
-      )}
-    >
-      {(close) => (
-        <form action={action}>
-          <ServiceFields dept={dept} defaultPct={defaultPct} />
-          <div className="mt-6 flex justify-end gap-2">
-            <button type="button" onClick={close} className="btn-ghost">
-              Cancel
-            </button>
-            <SubmitButton pendingText="Adding…">
-              <Plus size={16} /> Add service
-            </SubmitButton>
+    <div className="space-y-4">
+      <div className="flex items-start gap-2.5 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">
+        <Check size={17} className="mt-px shrink-0" />
+        {c.isNew ? `Login created for ${c.name}.` : `New password set for ${c.name}.`}
+      </div>
+      <dl className="divide-y divide-slate-100 rounded-lg border border-slate-200 text-sm">
+        {c.email && (
+          <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+            <dt className="text-slate-500">Email</dt>
+            <dd className="truncate font-medium text-slate-900">{c.email}</dd>
           </div>
-        </form>
-      )}
-    </Modal>
+        )}
+        <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+          <dt className="text-slate-500">Password</dt>
+          <dd className="font-mono text-[15px] font-semibold tracking-wide text-slate-900">{c.password}</dd>
+        </div>
+      </dl>
+      <div className="grid grid-cols-2 gap-2">
+        <button type="button" onClick={copy} className="btn-ghost">
+          {copied ? <Check size={15} className="text-emerald-600" /> : <Copy size={15} />} {copied ? 'Copied' : 'Copy details'}
+        </button>
+        <a href={`https://wa.me/?text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer" className="btn-ghost text-[#128c4b]">
+          <MessageCircle size={15} /> Send on WhatsApp
+        </a>
+      </div>
+      <p className="flex items-start gap-2 text-xs text-slate-500">
+        <ShieldCheck size={14} className="mt-px shrink-0 text-slate-400" />
+        This is the only time the password is shown. It is not stored anywhere readable, so share it now.
+      </p>
+      <div className="flex justify-end">
+        <button type="button" onClick={close} className="btn-primary">
+          Done
+        </button>
+      </div>
+    </div>
   );
 }
 
-export function EditServiceButton({ s, defaultPct, action }: { s: any; defaultPct: number; action: (fd: FormData) => void }) {
+function FormError({ msg }: { msg?: string }) {
+  if (!msg) return null;
   return (
-    <Modal
-      title="Edit service"
-      trigger={(open) => (
-        <button type="button" onClick={open} className="btn-ghost btn-sm">
-          <Pencil size={13} /> Edit
-        </button>
-      )}
-    >
-      {(close) => (
-        <form action={action}>
-          <ServiceFields s={s} dept={s.department} defaultPct={defaultPct} />
-          <div className="mt-6 flex justify-end gap-2">
-            <button type="button" onClick={close} className="btn-ghost">
-              Cancel
-            </button>
-            <SubmitButton pendingText="Saving…">
-              <Save size={16} /> Save
-            </SubmitButton>
-          </div>
-        </form>
-      )}
-    </Modal>
+    <div className="flex items-start gap-2 rounded-lg bg-red-50 p-3 text-sm text-red-700">
+      <AlertCircle size={16} className="mt-px shrink-0" /> {msg}
+    </div>
   );
 }
+
+const LABEL: Record<string, string> = { clinic: 'Clinic', pharmacy: 'Pharmacy', scan: 'Scan Centre' };
 
 export function DefaultShareButton({ code, pct, action }: { code: string; pct: number; action: (fd: FormData) => void }) {
   return (
@@ -162,92 +142,99 @@ const ROLES = [
   { k: 'admin', l: 'Doctor (Admin)', d: 'Everything, including settlements' },
 ];
 
-export function CreateUserButton({ action }: { action: (fd: FormData) => void }) {
+function CreateUserForm({ action, close }: { action: CredAction; close: () => void }) {
+  const [state, run] = useActionState(action, null);
+  if (state?.done) return <Credentials c={state.done} close={close} />;
+  return (
+    <form action={run} className="space-y-4">
+      <div>
+        <label className="label" htmlFor="u-name">
+          Name
+        </label>
+        <input id="u-name" name="full_name" required className="input" placeholder="e.g. Pharmacy counter" />
+      </div>
+      <div>
+        <span className="label">Access</span>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {ROLES.map((r, i) => (
+            <label key={r.k} className="cursor-pointer">
+              <input type="radio" name="role" value={r.k} defaultChecked={i === 0} className="peer sr-only" />
+              <span className="block rounded-lg border border-slate-200 px-3 py-2.5 transition peer-checked:border-brand-500 peer-checked:bg-brand-50 peer-checked:ring-1 peer-checked:ring-brand-500">
+                <span className="block text-sm font-medium text-slate-900">{r.l}</span>
+                <span className="block text-xs text-slate-500">{r.d}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+      </div>
+      <div>
+        <label className="label" htmlFor="u-email">
+          Email (used to sign in)
+        </label>
+        <input id="u-email" name="email" type="email" required className="input" autoComplete="off" />
+      </div>
+      <PasswordField id="u-pass" />
+      <FormError msg={state?.error} />
+      <div className="flex justify-end gap-2 pt-2">
+        <button type="button" onClick={close} className="btn-ghost">
+          Cancel
+        </button>
+        <SubmitButton pendingText="Creating…">
+          <UserPlus size={16} /> Create login
+        </SubmitButton>
+      </div>
+    </form>
+  );
+}
+
+export function CreateUserButton({ action }: { action: CredAction }) {
   return (
     <Modal
       title="Create a login"
-      description="Share the email and password with the person. They can only see their own section."
+      description="They will only see their own section."
       trigger={(open) => (
         <button type="button" onClick={open} className="btn-primary">
           <UserPlus size={16} /> Create login
         </button>
       )}
     >
-      {(close) => (
-        <form action={action} className="space-y-4">
-          <div>
-            <label className="label" htmlFor="u-name">
-              Name
-            </label>
-            <input id="u-name" name="full_name" required className="input" placeholder="e.g. Pharmacy counter" />
-          </div>
-          <div>
-            <span className="label">Access</span>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {ROLES.map((r, i) => (
-                <label key={r.k} className="cursor-pointer">
-                  <input type="radio" name="role" value={r.k} defaultChecked={i === 0} className="peer sr-only" />
-                  <span className="block rounded-lg border border-slate-200 px-3 py-2.5 transition peer-checked:border-brand-500 peer-checked:bg-brand-50 peer-checked:ring-1 peer-checked:ring-brand-500">
-                    <span className="block text-sm font-medium text-slate-900">{r.l}</span>
-                    <span className="block text-xs text-slate-500">{r.d}</span>
-                  </span>
-                </label>
-              ))}
-            </div>
-          </div>
-          <div>
-            <label className="label" htmlFor="u-email">
-              Email (used to sign in)
-            </label>
-            <input id="u-email" name="email" type="email" required className="input" autoComplete="off" />
-          </div>
-          <div>
-            <label className="label" htmlFor="u-pass">
-              Password
-            </label>
-            <input id="u-pass" name="password" type="text" minLength={8} required className="input font-mono" autoComplete="new-password" />
-            <p className="hint">At least 8 characters.</p>
-          </div>
-          <div className="flex justify-end gap-2 pt-2">
-            <button type="button" onClick={close} className="btn-ghost">
-              Cancel
-            </button>
-            <SubmitButton pendingText="Creating…">
-              <UserPlus size={16} /> Create login
-            </SubmitButton>
-          </div>
-        </form>
-      )}
+      {(close) => <CreateUserForm action={action} close={close} />}
     </Modal>
   );
 }
 
-export function ResetPasswordButton({ id, name, action }: { id: string; name: string; action: (fd: FormData) => void }) {
+function ResetForm({ id, name, email, action, close }: { id: string; name: string; email: string; action: CredAction; close: () => void }) {
+  const [state, run] = useActionState(action, null);
+  if (state?.done) return <Credentials c={state.done} close={close} />;
+  return (
+    <form action={run} className="space-y-4">
+      <input type="hidden" name="id" value={id} />
+      <input type="hidden" name="name" value={name} />
+      <input type="hidden" name="email" value={email} />
+      <PasswordField id="np" />
+      <FormError msg={state?.error} />
+      <div className="flex justify-end gap-2">
+        <button type="button" onClick={close} className="btn-ghost">
+          Cancel
+        </button>
+        <SubmitButton pendingText="Saving…">Set password</SubmitButton>
+      </div>
+    </form>
+  );
+}
+
+export function ResetPasswordButton({ id, name, email, action }: { id: string; name: string; email: string; action: CredAction }) {
   return (
     <Modal
-      title={`Set a new password for ${name}`}
+      title={`New password for ${name}`}
+      description="Use this when someone forgets their password. Their old one stops working."
       trigger={(open) => (
         <button type="button" onClick={open} className="btn-ghost btn-sm">
           <KeyRound size={13} /> Password
         </button>
       )}
     >
-      {(close) => (
-        <form action={action}>
-          <input type="hidden" name="id" value={id} />
-          <label className="label" htmlFor="np">
-            New password
-          </label>
-          <input id="np" name="password" type="text" minLength={8} required className="input font-mono" autoComplete="new-password" />
-          <p className="hint">At least 8 characters. They will use it the next time they sign in.</p>
-          <div className="mt-6 flex justify-end gap-2">
-            <button type="button" onClick={close} className="btn-ghost">
-              Cancel
-            </button>
-            <SubmitButton pendingText="Saving…">Set password</SubmitButton>
-          </div>
-        </form>
-      )}
+      {(close) => <ResetForm id={id} name={name} email={email} action={action} close={close} />}
     </Modal>
   );
 }

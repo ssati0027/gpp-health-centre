@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { AlertTriangle, Trash2 } from 'lucide-react';
 import { getSession, deptForRole, DEPT_LABEL } from '@/lib/auth';
-import { inr0, istToday, addDays } from '@/lib/format';
+import { inr0, istToday, addDays, isClosed } from '@/lib/format';
 import { PageHeader } from '@/components/ui';
 import EntryForm from '@/components/EntryForm';
 import ConfirmAction from '@/components/ConfirmAction';
@@ -25,7 +25,7 @@ export default async function Entry({ searchParams }: { searchParams: Promise<{ 
 
   const [day, recent, deps] = await Promise.all([
     supabase.from('daily_entries').select('id, department, cash, upi, card, notes, clinic_share_pct').eq('entry_date', date),
-    supabase.from('daily_entries').select('entry_date, department, total').gte('entry_date', from).lte('entry_date', today).order('entry_date', { ascending: false }),
+    supabase.from('daily_entries').select('entry_date, department, total, notes').gte('entry_date', from).lte('entry_date', today).order('entry_date', { ascending: false }),
     supabase.from('departments').select('code, default_clinic_share_pct'),
   ]);
 
@@ -56,7 +56,7 @@ export default async function Entry({ searchParams }: { searchParams: Promise<{ 
         subtitle={isAdmin ? 'Enter or correct the day’s total for each section.' : `Enter today’s ${DEPT_LABEL[own ?? 'clinic'].toLowerCase()} total, split by how it was paid.`}
       />
 
-      <EntryForm key={`${date}-${((day.data ?? []) as any[]).map((e) => e.id + e.cash + e.upi + e.card).join()}`} date={date} today={today} minDate={minDate} depts={depts} existing={existing} pcts={pcts} />
+      <EntryForm key={`${date}-${((day.data ?? []) as any[]).map((e) => e.id + e.cash + e.upi + e.card + e.notes).join()}`} date={date} today={today} minDate={minDate} depts={depts} existing={existing} pcts={pcts} />
 
       {isAdmin && Object.keys(existing).length > 0 && (
         <div className="mt-3 flex flex-wrap justify-end gap-2">
@@ -105,7 +105,6 @@ export default async function Entry({ searchParams }: { searchParams: Promise<{ 
               {days.map((d) => {
                 const t = depts.reduce((s, dep) => s + Number(cell(d, dep)?.total ?? 0), 0);
                 const editable = isAdmin || (minDate !== null && d >= minDate);
-                const sunday = new Date(d + 'T00:00:00').getDay() === 0;
                 return (
                   <tr key={d} className={d === date ? 'bg-brand-50/60' : ''}>
                     <td className="whitespace-nowrap">
@@ -123,9 +122,9 @@ export default async function Entry({ searchParams }: { searchParams: Promise<{ 
                       return (
                         <td key={dep} className={`num ${depts.length > 1 ? 'max-sm:hidden' : ''}`}>
                           {c ? (
-                            <span className="text-slate-800">{inr0(c.total)}</span>
+                            isClosed(c) ? <span className="text-xs text-slate-400">Closed</span> : <span className="text-slate-800">{inr0(c.total)}</span>
                           ) : (
-                            <span className={`text-xs ${sunday ? 'text-slate-300' : 'text-amber-600'}`}>Not entered</span>
+                            <span className={`text-xs ${d === today ? 'text-slate-400' : 'text-amber-600'}`}>{d === today ? 'Not yet' : 'Not entered'}</span>
                           )}
                         </td>
                       );
@@ -135,7 +134,7 @@ export default async function Entry({ searchParams }: { searchParams: Promise<{ 
                         {t ? inr0(t) : '—'}
                         {(() => {
                           const miss = depts.filter((dep) => !cell(d, dep)).length;
-                          return miss && !sunday ? <span className="block text-[11px] font-normal text-amber-600 sm:hidden">{miss} not entered</span> : null;
+                          return miss && d !== today ? <span className="block text-[11px] font-normal text-amber-600 sm:hidden">{miss} not entered</span> : null;
                         })()}
                       </td>
                     )}

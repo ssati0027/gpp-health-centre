@@ -17,6 +17,7 @@ import {
   Plus,
   CalendarDays,
   ChevronsUpDown,
+  KeyRound,
   type LucideIcon,
 } from 'lucide-react';
 import { Toaster } from './client-ui';
@@ -121,6 +122,9 @@ function UserMenu({ name, roleLabel, signOut }: { name: string; roleLabel: strin
       </button>
       {open && (
         <div className="absolute bottom-full left-0 right-0 mb-1 overflow-hidden rounded-lg border border-slate-200 bg-white py-1 shadow-lg animate-in">
+          <Link href="/account" onClick={() => setOpen(false)} className="flex w-full items-center gap-2 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50">
+            <KeyRound size={15} /> My account &amp; password
+          </Link>
           <form action={signOut}>
             <button className="flex w-full items-center gap-2 px-3 py-2 text-sm text-slate-700 hover:bg-red-50 hover:text-red-700">
               <LogOut size={15} /> Sign out
@@ -216,7 +220,7 @@ export default function AppShell({
       </main>
 
       {/* Mobile quick action */}
-      {!path.startsWith('/entry') && (
+      {(path === '/dashboard' || path.startsWith('/reports')) && (
       <Link
         href="/entry"
         aria-label="Add today's income"

@@ -4,7 +4,10 @@ import './globals.css';
 
 export const metadata: Metadata = {
   title: { default: 'GPP Health Centre', template: '%s · GPP Health Centre' },
-  description: 'Clinic, pharmacy and scan centre management',
+  description: 'Daily income for the clinic, pharmacy and scan centre',
+  manifest: '/manifest.webmanifest',
+  appleWebApp: { capable: true, title: 'GPP Health', statusBarStyle: 'default' },
+  icons: { apple: '/apple-touch-icon.png' },
 };
 
 export const viewport: Viewport = { themeColor: '#0f8a7e' };

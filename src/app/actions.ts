@@ -113,25 +113,27 @@ export async function reapplyShare(fd: FormData) {
 }
 
 // ---------- users (admin) ----------
-export async function createUser(fd: FormData) {
+export type CredState = { error?: string; done?: { name: string; email: string; password: string; isNew: boolean } } | null;
+
+export async function createUser(_prev: CredState, fd: FormData): Promise<CredState> {
   await adminOnly();
   const email = str(fd, 'email').toLowerCase();
   const password = str(fd, 'password');
   const full_name = str(fd, 'full_name');
   const role = str(fd, 'role');
-  if (!email || !full_name || password.length < 8 || !['admin', 'staff', 'pharmacy', 'scan'].includes(role)) {
-    fail('/users', 'Fill all fields. Password needs 8+ characters.');
-  }
+  if (!email || !full_name || !['admin', 'staff', 'pharmacy', 'scan'].includes(role)) return { error: 'Fill in every field.' };
+  if (password.length < 8) return { error: 'Password needs at least 8 characters.' };
   const admin = createAdminClient();
   const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true });
-  if (error || !data.user) fail('/users', error?.message ?? 'Could not create user');
-  const { error: pErr } = await admin.from('profiles').insert({ id: data.user!.id, full_name, email, role, active: true });
+  if (error || !data.user) return { error: error?.message ?? 'Could not create the login.' };
+  const { error: pErr } = await admin.from('profiles').insert({ id: data.user.id, full_name, email, role, active: true });
   if (pErr) {
-    await admin.auth.admin.deleteUser(data.user!.id);
-    fail('/users', pErr.message);
+    await admin.auth.admin.deleteUser(data.user.id);
+    return { error: pErr.message };
   }
   revalidatePath('/users');
-  ok('/users', `Login created for ${full_name}`);
+  // returned once to the doctor's screen so it can be shared; never stored anywhere readable
+  return { done: { name: full_name, email, password, isNew: true } };
 }
 
 export async function toggleUser(fd: FormData) {
@@ -145,14 +147,30 @@ export async function toggleUser(fd: FormData) {
   ok('/users', active ? 'Login reactivated' : 'Login deactivated');
 }
 
-export async function resetPassword(fd: FormData) {
+export async function resetPassword(_prev: CredState, fd: FormData): Promise<CredState> {
   await adminOnly();
   const password = str(fd, 'password');
-  if (password.length < 8) fail('/users', 'Password needs 8+ characters');
+  if (password.length < 8) return { error: 'Password needs at least 8 characters.' };
   const admin = createAdminClient();
-  const { error } = await admin.auth.admin.updateUserById(str(fd, 'id'), { password });
-  if (error) fail('/users', error.message);
-  ok('/users', 'Password updated');
+  const id = str(fd, 'id');
+  const { error } = await admin.auth.admin.updateUserById(id, { password });
+  if (error) return { error: error.message };
+  return { done: { name: str(fd, 'name'), email: str(fd, 'email'), password, isNew: false } };
+}
+
+/** Any signed-in user: change their own password after confirming the current one. */
+export async function changeOwnPassword(_prev: { error?: string; ok?: boolean } | null, fd: FormData) {
+  const { supabase, profile } = await getSession();
+  const current = str(fd, 'current');
+  const next = str(fd, 'password');
+  if (next.length < 8) return { error: 'New password needs at least 8 characters.' };
+  if (next !== str(fd, 'confirm')) return { error: 'The two new passwords do not match.' };
+  if (next === current) return { error: 'Choose a password different from the current one.' };
+  const { error: wrong } = await supabase.auth.signInWithPassword({ email: profile.email ?? '', password: current });
+  if (wrong) return { error: 'Current password is wrong.' };
+  const { error } = await supabase.auth.updateUser({ password: next });
+  if (error) return { error: error.message };
+  return { ok: true };
 }
 
 // ---------- partner share collection (admin) ----------

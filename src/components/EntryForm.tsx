@@ -2,8 +2,9 @@
 
 import { useActionState, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ChevronLeft, ChevronRight, Save, Loader2, AlertCircle, Banknote, Smartphone, CreditCard, CheckCircle2, Circle } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Save, Loader2, AlertCircle, Banknote, Smartphone, CreditCard, CheckCircle2, Circle, DoorClosed, RotateCcw } from 'lucide-react';
 import { saveDailyEntries } from '@/app/actions';
+import { CLOSED_NOTE as CLOSED } from '@/lib/format';
 
 type Entry = { id: string; cash: number; upi: number; card: number; notes: string | null; clinic_share_pct: number };
 const LABEL: Record<string, string> = { clinic: 'Clinic', pharmacy: 'Pharmacy', scan: 'Scan Centre' };
@@ -43,16 +44,18 @@ export default function EntryForm({
       Object.fromEntries(
         depts.map((d) => {
           const e = existing[d];
-          return [d, { cash: e ? String(Number(e.cash) || '') : '', upi: e ? String(Number(e.upi) || '') : '', card: e ? String(Number(e.card) || '') : '', notes: e?.notes ?? '', touched: false }];
+          const closed = !!e && e.notes === CLOSED && !Number(e.cash) && !Number(e.upi) && !Number(e.card);
+          return [d, { cash: e ? String(Number(e.cash) || '') : '', upi: e ? String(Number(e.upi) || '') : '', card: e ? String(Number(e.card) || '') : '', notes: closed ? '' : e?.notes ?? '', touched: false, closed }];
         })
       ),
     [depts, existing]
   );
-  const [vals, setVals] = useState<Record<string, { cash: string; upi: string; card: string; notes: string; touched: boolean }>>(init);
-  const total = (d: string) => (Number(vals[d].cash) || 0) + (Number(vals[d].upi) || 0) + (Number(vals[d].card) || 0);
+  const [vals, setVals] = useState<Record<string, { cash: string; upi: string; card: string; notes: string; touched: boolean; closed: boolean }>>(init);
+  const total = (d: string) => vals[d].closed ? 0 : (Number(vals[d].cash) || 0) + (Number(vals[d].upi) || 0) + (Number(vals[d].card) || 0);
   const grand = depts.reduce((s, d) => s + total(d), 0);
   const dirty = depts.some((d) => vals[d].touched);
   const set = (d: string, k: string, v: string) => setVals((cur) => ({ ...cur, [d]: { ...cur[d], [k]: v, touched: true } }));
+  const setClosed = (d: string, closed: boolean) => setVals((cur) => ({ ...cur, [d]: { ...cur[d], closed, touched: true } }));
   const go = (iso: string) => router.push(`/entry?date=${iso}`, { scroll: false });
   const locked = minDate !== null && date < minDate;
 
@@ -108,7 +111,11 @@ export default function EntryForm({
                   <span className="h-2.5 w-2.5 rounded-sm" style={{ background: COLOR[d] }} />
                   <span className="text-[15px] font-semibold text-slate-900">{LABEL[d]}</span>
                 </div>
-                {e ? (
+                {vals[d].closed && !vals[d].touched ? (
+                  <span className="inline-flex items-center gap-1 text-xs font-medium text-slate-500">
+                    <DoorClosed size={14} /> Closed
+                  </span>
+                ) : e ? (
                   <span className={`inline-flex items-center gap-1 text-xs font-medium ${vals[d].touched ? 'text-amber-600' : 'text-emerald-600'}`}>
                     <CheckCircle2 size={14} /> {vals[d].touched ? 'Edited, not saved' : 'Saved'}
                   </span>
@@ -118,6 +125,26 @@ export default function EntryForm({
                   </span>
                 )}
               </div>
+              {vals[d].closed ? (
+                <div className="flex min-h-[236px] flex-col items-center justify-center gap-3 p-4 text-center">
+                  <input type="hidden" name={`${d}_cash`} value="0" />
+                  <input type="hidden" name={`${d}_upi`} value="0" />
+                  <input type="hidden" name={`${d}_card`} value="0" />
+                  <input type="hidden" name={`${d}_notes`} value={CLOSED} />
+                  <span className="flex h-11 w-11 items-center justify-center rounded-full bg-slate-100 text-slate-500">
+                    <DoorClosed size={20} />
+                  </span>
+                  <div>
+                    <div className="text-sm font-medium text-slate-800">Closed for the day</div>
+                    <div className="text-xs text-slate-500">Counts as entered, with no income.</div>
+                  </div>
+                  {!locked && (
+                    <button type="button" onClick={() => setClosed(d, false)} className="btn-ghost btn-sm">
+                      <RotateCcw size={13} /> Was open, enter income
+                    </button>
+                  )}
+                </div>
+              ) : (
               <div className="space-y-3 p-4">
                 {FIELDS.map(({ k, l, i: Icon }) => (
                   <label key={k} className="flex items-center gap-3">
@@ -146,7 +173,14 @@ export default function EntryForm({
                   disabled={locked}
                   className="input h-9 text-[13px]"
                 />
+                {!locked && !total(d) && (
+                  <button type="button" onClick={() => setClosed(d, true)} className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-800">
+                    <DoorClosed size={14} /> {date === today ? 'Closed today?' : 'Closed that day?'} Mark it
+                  </button>
+                )}
               </div>
+              )}
+
               <div className="flex items-baseline justify-between border-t border-slate-100 bg-slate-50/70 px-4 py-3">
                 <span className="text-[13px] text-slate-500">{d === 'clinic' ? 'Total' : `Total · clinic share ${pct}%`}</span>
                 <span className="text-right">
