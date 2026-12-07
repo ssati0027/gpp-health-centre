@@ -116,13 +116,13 @@ export function Kpi({
   delta?: number | null; // % change vs previous period
 }) {
   return (
-    <div className="card card-pad">
-      <div className="flex items-center justify-between">
-        <span className="text-[13px] font-medium text-slate-500">{label}</span>
-        {Icon && <Icon size={16} className="text-slate-400" />}
+    <div className="card px-4 py-3.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="truncate text-[13px] font-medium text-slate-500">{label}</span>
+        {Icon && <Icon size={15} className="shrink-0 text-slate-400" />}
       </div>
-      <div className="mt-2 text-[26px] font-semibold leading-none tracking-tight text-slate-900 tabular">{value}</div>
-      <div className="mt-2 flex items-center gap-2 text-xs">
+      <div className="mt-1.5 text-xl font-semibold leading-tight tracking-tight text-slate-900 tabular">{value}</div>
+      <div className="mt-1 flex min-h-4 items-center gap-2 truncate text-xs">
         {delta != null && Number.isFinite(delta) && (
           <span className={`inline-flex items-center gap-0.5 font-medium ${delta >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
             {delta >= 0 ? <TrendingUp size={13} /> : <TrendingDown size={13} />}

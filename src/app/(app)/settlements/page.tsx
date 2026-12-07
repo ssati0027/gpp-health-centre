@@ -73,7 +73,7 @@ export default async function Settlements({ searchParams }: { searchParams: Prom
                 {ledgerReady && <RecordPaymentButton dept={d} outstanding={owed} action={recordPartnerPayment} back={back} />}
               </div>
               <div className="mt-2 flex items-baseline gap-3">
-                <span className={`text-3xl font-semibold tabular tracking-tight ${settled ? 'text-slate-900' : 'text-amber-600'}`}>
+                <span className={`text-2xl font-semibold tabular tracking-tight ${settled ? 'text-slate-900' : 'text-amber-600'}`}>
                   {ledgerReady ? inr0(Math.max(0, owed)) : '—'}
                 </span>
                 {settled && (
@@ -111,7 +111,7 @@ export default async function Settlements({ searchParams }: { searchParams: Prom
               <div className="flex items-center justify-between text-[13px] font-medium text-brand-100">
                 Clinic earnings <Building2 size={16} />
               </div>
-              <div className="mt-2 text-3xl font-semibold tabular tracking-tight">{inr0(totalShare)}</div>
+              <div className="mt-2 text-2xl font-semibold tabular tracking-tight">{inr0(totalShare)}</div>
               <div className="mt-1 text-xs text-brand-200">
                 Clinic {inr0(get('clinic')?.clinic_share ?? 0)} + partner shares {inr0(totalShare - Number(get('clinic')?.clinic_share ?? 0))}
               </div>
@@ -126,7 +126,7 @@ export default async function Settlements({ searchParams }: { searchParams: Prom
                     Share from {DEPT_LABEL[d]}
                     <span className="h-2.5 w-2.5 rounded-sm" style={{ background: DEPT_COLOR[d] }} />
                   </div>
-                  <div className="mt-2 text-3xl font-semibold tabular tracking-tight text-slate-900">{inr0(share)}</div>
+                  <div className="mt-2 text-2xl font-semibold tabular tracking-tight text-slate-900">{inr0(share)}</div>
                   <div className="mt-1 text-xs text-slate-500">
                     on {inr0(r?.net ?? 0)} they collected · {r?.invoice_count ?? 0} bills
                   </div>

@@ -22,9 +22,9 @@ export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Dashboard' };
 
 const RANGES = [
-  { key: '7', label: '7D' },
-  { key: '30', label: '30D' },
-  { key: '90', label: '90D' },
+  { key: '7', label: '7 days' },
+  { key: '30', label: '30 days' },
+  { key: '90', label: '90 days' },
 ];
 const PAY_LABEL: Record<string, string> = { cash: 'Cash', upi: 'UPI', card: 'Card', due: 'Due (unpaid)' };
 
@@ -122,10 +122,10 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
               ]
             : []),
         ].map((x) => (
-          <div key={x.label} className="min-w-[50%] flex-1 px-5 py-4 md:min-w-0">
-            <div className="text-xs font-medium text-slate-500">{x.label}</div>
-            <div className="mt-1 flex items-baseline gap-2">
-              <span className="text-xl font-semibold tabular text-slate-900">{x.value}</span>
+          <div key={x.label} className="min-w-[50%] flex-1 px-4 py-3 md:min-w-0">
+            <div className="truncate text-xs font-medium text-slate-500">{x.label}</div>
+            <div className="mt-0.5 flex items-baseline gap-2">
+              <span className="text-lg font-semibold tabular text-slate-900">{x.value}</span>
               {x.d != null && Math.abs(x.d) >= 1 && (
                 <span className={`text-xs font-medium ${x.d >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
                   {x.d >= 0 ? '↑' : '↓'} {Math.abs(x.d).toFixed(0)}% vs yesterday
@@ -146,18 +146,18 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         </div>
       ) : (
         <>
-          <section className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-            <Kpi icon={IndianRupee} label="Revenue" value={inr0(totals.net)} delta={delta(totals.net, sumRows(prev, 'net'))} sub={`vs previous ${days}d`} />
+          <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <Kpi icon={IndianRupee} label="Revenue" value={inr0(totals.net)} delta={delta(totals.net, sumRows(prev, 'net'))} sub={delta(totals.net, sumRows(prev, 'net')) != null ? `vs previous ${days} days` : rangeText} />
             {isAdmin ? (
               <>
-                <Kpi icon={Building2} label="Clinic earnings" value={inr0(totals.clinic_share)} delta={delta(totals.clinic_share, sumRows(prev, 'clinic_share'))} sub={`vs previous ${days}d`} />
+                <Kpi icon={Building2} label="Clinic earnings" value={inr0(totals.clinic_share)} delta={delta(totals.clinic_share, sumRows(prev, 'clinic_share'))} sub={delta(totals.clinic_share, sumRows(prev, 'clinic_share')) != null ? `vs previous ${days} days` : rangeText} />
                 <Link href="/settlements" className="block transition hover:-translate-y-0.5">
                   <Kpi icon={HandCoins} label="Due from partners" value={owed == null ? '—' : inr0(owed)} sub={owed == null ? 'Run 003 SQL to track' : owedSub || 'All settled'} />
                 </Link>
               </>
             ) : (
               <>
-                <Kpi icon={ReceiptText} label="Bills" value={String(totals.bills ?? 0)} delta={delta(totals.bills, sumRows(prev, 'invoice_count'))} sub={`vs previous ${days}d`} />
+                <Kpi icon={ReceiptText} label="Bills" value={String(totals.bills ?? 0)} delta={delta(totals.bills, sumRows(prev, 'invoice_count'))} sub={delta(totals.bills, sumRows(prev, 'invoice_count')) != null ? `vs previous ${days} days` : rangeText} />
                 <Kpi icon={HandCoins} label="Share owed to clinic" value={owed == null ? '—' : inr0(owed)} sub="Balance to hand over" />
               </>
             )}
