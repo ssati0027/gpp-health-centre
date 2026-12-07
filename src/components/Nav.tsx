@@ -215,20 +215,58 @@ export default function AppShell({
         </div>
       )}
 
-      <main className="px-4 pb-24 pt-6 sm:pb-8 md:px-8 md:pt-8 print:p-0">
+      <main className="px-4 pb-24 pt-6 lg:pb-8 md:px-8 md:pt-8 print:p-0">
         <div className="mx-auto max-w-[1200px]">{children}</div>
       </main>
 
-      {/* Mobile quick action */}
-      {(path === '/dashboard' || path.startsWith('/reports')) && (
-      <Link
-        href="/entry"
-        aria-label="Add today's income"
-        className="fixed bottom-5 right-5 z-20 flex h-14 w-14 items-center justify-center rounded-full bg-brand-600 text-white shadow-lg shadow-brand-900/25 active:scale-95 print:hidden sm:hidden"
+      {/* Mobile bottom navigation bar */}
+      <nav
+        aria-label="Mobile navigation"
+        className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-4 border-t border-slate-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur print:hidden lg:hidden"
       >
-        <Plus size={24} />
-      </Link>
-      )}
+        {[
+          { href: '/dashboard', label: 'Home', icon: LayoutDashboard },
+          { href: '/entry', label: 'Add income', icon: Plus },
+          { href: '/reports', label: 'Reports', icon: BarChart3 },
+        ].map((item) => {
+          const active = path === item.href || path.startsWith(item.href + '/');
+          const Icon = item.icon;
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              className={`flex flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-medium transition ${
+                active ? 'text-brand-700' : 'text-slate-500 active:text-slate-900'
+              }`}
+            >
+              <span
+                className={`flex h-7 w-10 items-center justify-center rounded-full transition ${
+                  item.href === '/entry'
+                    ? active
+                      ? 'bg-brand-600 text-white shadow-sm'
+                      : 'bg-brand-50 text-brand-700'
+                    : active
+                      ? 'bg-slate-100 text-brand-600'
+                      : ''
+                }`}
+              >
+                <Icon size={18} />
+              </span>
+              <span>{item.label}</span>
+            </Link>
+          );
+        })}
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className="flex flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-medium text-slate-500 active:text-slate-900"
+        >
+          <span className="flex h-7 w-10 items-center justify-center rounded-full">
+            <Menu size={18} />
+          </span>
+          <span>Menu</span>
+        </button>
+      </nav>
     </div>
   );
 }

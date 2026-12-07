@@ -19,9 +19,9 @@ export default async function Login({ searchParams }: { searchParams: Promise<{ 
           {CLINIC.name}
         </Link>
         <div className="relative">
-          <h2 className="text-3xl font-bold leading-tight">Patients, billing and scan reports in one place.</h2>
+          <h2 className="text-3xl font-bold leading-tight">Clinic, pharmacy and scan centre income in one place.</h2>
           <p className="mt-3 max-w-md text-brand-100">
-            Each login only sees its own section. Scan reports reach the doctor the moment they are uploaded.
+            Track daily collections by cash, UPI and card, manage partner shares, and export clear reports in seconds.
           </p>
         </div>
         <div className="relative flex items-center gap-2 text-sm text-brand-100">

@@ -327,6 +327,102 @@ export function RecordPaymentButton({
   );
 }
 
+export function PartnerStatementButton({
+  dept,
+  earned,
+  received,
+  outstanding,
+  periodLabel,
+  periodEarned,
+  periodShare,
+}: {
+  dept: 'pharmacy' | 'scan';
+  earned: number;
+  received: number;
+  outstanding: number;
+  periodLabel: string;
+  periodEarned: number;
+  periodShare: number;
+}) {
+  const [copied, setCopied] = useState(false);
+  const inr0 = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
+  const due = Math.max(0, Math.round(outstanding));
+  const statusLine =
+    due > 0
+      ? `*Balance due to clinic:* ${inr0(due)}`
+      : outstanding < -0.5
+        ? `*Advance paid:* ${inr0(-outstanding)}`
+        : `*Status:* All settled`;
+  const text = [
+    `*GPP Health Centre — ${LABEL[dept]} Statement*`,
+    `Period (${periodLabel}): Collected ${inr0(periodEarned)} · Clinic share ${inr0(periodShare)}`,
+    '',
+    `All-time clinic share: ${inr0(earned)}`,
+    `Received so far: ${inr0(received)}`,
+    statusLine,
+  ].join('\n');
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {}
+  };
+
+  return (
+    <Modal
+      title={`${LABEL[dept]} statement`}
+      description="Share or copy the settlement balance."
+      trigger={(open) => (
+        <button type="button" onClick={open} className="btn-ghost btn-sm" title="Share statement on WhatsApp">
+          <MessageCircle size={14} /> Share
+        </button>
+      )}
+    >
+      {(close) => (
+        <div className="space-y-4">
+          <dl className="divide-y divide-slate-100 rounded-xl border border-slate-200 text-sm">
+            <div className="flex justify-between px-3.5 py-2.5">
+              <dt className="text-slate-500">Period ({periodLabel})</dt>
+              <dd className="font-medium tabular text-slate-900">
+                {inr0(periodEarned)} <span className="text-xs text-slate-400">· share {inr0(periodShare)}</span>
+              </dd>
+            </div>
+            <div className="flex justify-between px-3.5 py-2.5">
+              <dt className="text-slate-500">All-time clinic share</dt>
+              <dd className="font-medium tabular text-slate-900">{inr0(earned)}</dd>
+            </div>
+            <div className="flex justify-between px-3.5 py-2.5">
+              <dt className="text-slate-500">Total received</dt>
+              <dd className="font-medium tabular text-slate-900">{inr0(received)}</dd>
+            </div>
+            <div className="flex justify-between bg-slate-50 px-3.5 py-2.5 font-semibold">
+              <dt className="text-slate-700">{outstanding < -0.5 ? 'Advance' : 'Still owed'}</dt>
+              <dd className={`tabular ${due > 0 ? 'text-amber-600' : 'text-emerald-700'}`}>
+                {due > 0 ? inr0(due) : outstanding < -0.5 ? inr0(-outstanding) : 'Settled'}
+              </dd>
+            </div>
+          </dl>
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" onClick={copy} className="btn-ghost">
+              {copied ? <Check size={15} className="text-emerald-600" /> : <Copy size={15} />} {copied ? 'Copied' : 'Copy text'}
+            </button>
+            <a href={`https://wa.me/?text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer" className="btn-ghost text-[#128c4b]">
+              <MessageCircle size={15} /> Send on WhatsApp
+            </a>
+          </div>
+          <div className="flex justify-end">
+            <button type="button" onClick={close} className="btn-primary">
+              Done
+            </button>
+          </div>
+        </div>
+      )}
+    </Modal>
+  );
+}
+
 export function ReapplyShareButton({ code, pct, action }: { code: 'pharmacy' | 'scan'; pct: number; action: (fd: FormData) => void }) {
   const monthStart = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }).slice(0, 8) + '01';
   return (

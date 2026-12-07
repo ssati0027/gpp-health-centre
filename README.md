@@ -17,11 +17,10 @@ The doctor sees daily, monthly and yearly income, compares with last year, and e
 Access is enforced in the database (Row Level Security), not just hidden in the screens.
 
 Other things it does:
-- **Incremental daily updates**: on Daily income, **+ Add to day** lets you enter each patient or batch as they finish and atomically adds it onto the day's running total (with an activity list for the day and one-tap Undo). Switch to **Edit day totals** anytime to adjust the full day or mark it closed.
-- **Closed days**: on Daily income (Edit day totals), "Closed today? Mark it" records a day with no income, so it stops showing as missing.
-- **Missing days**: the dashboard lists earlier days a section forgot to enter; tap one to fill it in.
-- **Reports**: month-by-month chart against last year, average income per weekday, how patients paid, and a
-  calendar for each month (darker days earned more). Export to Excel downloads a real Excel file (summary, day-by-day and all-entries sheets).
+- **Incremental daily updates**: on Daily income, **+ Add to day** lets you enter each patient or batch (or tap quick-add chips like `+₹100`, `+₹200`, `+₹500`) and atomically adds it onto the day's running total, with an activity log and one-tap Undo. Switch to **Edit day totals** anytime to adjust the full day or mark it closed.
+- **Day summary & WhatsApp share**: tap **Summary** on Daily income for a Cash/UPI/Card drawer breakdown with Copy and WhatsApp share, and **Share** on Settlements to send a partner's statement on WhatsApp.
+- **Closed days**: on Daily income, "Closed today?" records a day with no income, so it stays marked closed on reports.
+- **Reports**: month-by-month chart against last year, section filter (All / Clinic / Pharmacy / Scan), average income per weekday, how patients paid, print & Excel export, and a calendar for each month (darker days earned more). Export to Excel downloads a real Excel file (summary, day-by-day and all-entries sheets).
 - **Scan types**: the scan centre enters the number of scans and amount for each scan type (X-Ray, Ultrasound,
   ECG, Echo to start), plus how it was paid. Each type can have its own clinic % (Share settings > Scan types);
   blank means the scan centre's default %. Reports and the Excel export show scans and income by type.

@@ -1,10 +1,11 @@
+import Link from 'next/link';
 import { Download, HandCoins, Building2, CheckCircle2, AlertTriangle, Trash2, Wallet } from 'lucide-react';
 import { requireRole, DEPT_LABEL } from '@/lib/auth';
 import { inr, inr0, fmtDate } from '@/lib/format';
 import { PageHeader, Empty, DeptBadge, Badge } from '@/components/ui';
 import PrintButton from '@/components/PrintButton';
 import DateRange, { resolveRange } from '@/components/DateRange';
-import { RecordPaymentButton } from '@/components/AdminModals';
+import { RecordPaymentButton, PartnerStatementButton } from '@/components/AdminModals';
 import ConfirmAction from '@/components/ConfirmAction';
 import { recordPartnerPayment, deletePartnerPayment } from '@/app/actions';
 import { DEPT_COLOR } from '@/lib/colors';
@@ -14,11 +15,12 @@ export const metadata = { title: 'Settlements' };
 
 const MODE: Record<string, string> = { cash: 'Cash', upi: 'UPI', bank: 'Bank transfer', cheque: 'Cheque' };
 
-export default async function Settlements({ searchParams }: { searchParams: Promise<{ from?: string; to?: string; preset?: string }> }) {
+export default async function Settlements({ searchParams }: { searchParams: Promise<{ from?: string; to?: string; preset?: string; partner?: string }> }) {
   const sp = await searchParams;
   const { supabase } = await requireRole(['admin']);
   const { from, to, preset } = resolveRange(sp, 'month');
-  const back = `/settlements?from=${from}&to=${to}`;
+  const partnerFilter = sp.partner === 'pharmacy' || sp.partner === 'scan' ? sp.partner : 'all';
+  const back = `/settlements?from=${from}&to=${to}${partnerFilter !== 'all' ? `&partner=${partnerFilter}` : ''}`;
 
   const [deps, bal, pays] = await Promise.all([
     supabase.rpc('income_summary', { p_from: from, p_to: to }),
@@ -34,7 +36,9 @@ export default async function Settlements({ searchParams }: { searchParams: Prom
   const totalNet = rows.reduce((s, r) => s + Number(r.total), 0);
   const totalShare = rows.reduce((s, r) => s + Number(r.clinic_share), 0);
   const receivedIn = (d: string) => payments.filter((p) => p.department === d).reduce((s, p) => s + Number(p.amount), 0);
+  const shownPayments = partnerFilter === 'all' ? payments : payments.filter((p) => p.department === partnerFilter);
   const partners: ('pharmacy' | 'scan')[] = ['pharmacy', 'scan'];
+  const periodLabel = `${fmtDate(from)} – ${fmtDate(to)}`;
 
   return (
     <div>
@@ -68,7 +72,20 @@ export default async function Settlements({ searchParams }: { searchParams: Prom
                   <span className="h-2.5 w-2.5 rounded-sm" style={{ background: DEPT_COLOR[d] }} />
                   {DEPT_LABEL[d]} owes the clinic
                 </div>
-                {ledgerReady && <RecordPaymentButton dept={d} outstanding={owed} action={recordPartnerPayment} back={back} />}
+                {ledgerReady && (
+                  <div className="flex items-center gap-1.5">
+                    <PartnerStatementButton
+                      dept={d}
+                      earned={Number(b?.earned ?? 0)}
+                      received={Number(b?.received ?? 0)}
+                      outstanding={owed}
+                      periodLabel={periodLabel}
+                      periodEarned={Number(get(d)?.total ?? 0)}
+                      periodShare={Number(get(d)?.clinic_share ?? 0)}
+                    />
+                    <RecordPaymentButton dept={d} outstanding={owed} action={recordPartnerPayment} back={back} />
+                  </div>
+                )}
               </div>
               <div className="mt-2 flex items-baseline gap-3">
                 <span className={`text-2xl font-semibold tabular tracking-tight ${settled ? 'text-slate-900' : 'text-amber-600'}`}>
@@ -141,15 +158,30 @@ export default async function Settlements({ searchParams }: { searchParams: Prom
 
           {ledgerReady && (
             <section className="card mt-6 overflow-hidden">
-              <div className="card-head">
+              <div className="card-head flex-wrap">
                 <div className="flex items-center gap-2">
                   <Wallet size={16} className="text-slate-400" />
                   <span className="card-title">Payments received from partners</span>
+                  <span className="text-xs text-slate-500">({shownPayments.length})</span>
                 </div>
-                <span className="text-xs text-slate-500">{payments.length} in this period</span>
+                {payments.length > 0 && (
+                  <div className="seg print:hidden">
+                    <Link href={`/settlements?from=${from}&to=${to}`} scroll={false} className={partnerFilter === 'all' ? 'on' : ''}>
+                      All
+                    </Link>
+                    <Link href={`/settlements?from=${from}&to=${to}&partner=pharmacy`} scroll={false} className={partnerFilter === 'pharmacy' ? 'on' : ''}>
+                      Pharmacy
+                    </Link>
+                    <Link href={`/settlements?from=${from}&to=${to}&partner=scan`} scroll={false} className={partnerFilter === 'scan' ? 'on' : ''}>
+                      Scan
+                    </Link>
+                  </div>
+                )}
               </div>
-              {!payments.length ? (
-                <p className="px-5 py-6 text-sm text-slate-500">No payments recorded in this period. Use “Record payment” when the pharmacy or scan centre hands over the share.</p>
+              {!shownPayments.length ? (
+                <p className="px-5 py-6 text-sm text-slate-500">
+                  {payments.length ? 'No payments from this partner in this period.' : 'No payments recorded in this period. Use “Record payment” when the pharmacy or scan centre hands over the share.'}
+                </p>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="table">
@@ -164,7 +196,7 @@ export default async function Settlements({ searchParams }: { searchParams: Prom
                       </tr>
                     </thead>
                     <tbody>
-                      {payments.map((p) => (
+                      {shownPayments.map((p) => (
                         <tr key={p.id}>
                           <td className="whitespace-nowrap">{fmtDate(p.paid_on)}</td>
                           <td>
@@ -194,7 +226,7 @@ export default async function Settlements({ searchParams }: { searchParams: Prom
                         <td colSpan={2}>Total received</td>
                         <td className="max-sm:hidden" />
                         <td className="max-md:hidden" />
-                        <td className="num">{inr(payments.reduce((s, p) => s + Number(p.amount), 0))}</td>
+                        <td className="num">{inr(shownPayments.reduce((s, p) => s + Number(p.amount), 0))}</td>
                         <td className="print:hidden" />
                       </tr>
                     </tfoot>

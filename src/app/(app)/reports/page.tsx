@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight, Download, IndianRupee, Building2, Trophy, Tr
 import { getSession, DEPT_LABEL, deptForRole } from '@/lib/auth';
 import { inr0, istToday, isClosed } from '@/lib/format';
 import { PageHeader, Kpi } from '@/components/ui';
+import PrintButton from '@/components/PrintButton';
 import { YearChart, HBarList } from '@/components/DashboardCharts';
 import MonthCalendar, { type CalDay } from '@/components/MonthCalendar';
 import { DEPT_COLOR } from '@/lib/colors';
@@ -29,12 +30,14 @@ function Change({ v }: { v: number | null }) {
   return <span className={`font-medium ${v >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>{v >= 0 ? '+' : ''}{v.toFixed(0)}%</span>;
 }
 
-export default async function Reports({ searchParams }: { searchParams: Promise<{ year?: string; month?: string }> }) {
+export default async function Reports({ searchParams }: { searchParams: Promise<{ year?: string; month?: string; dept?: string }> }) {
   const sp = await searchParams;
   const { supabase, profile } = await getSession();
   const isAdmin = profile.role === 'admin';
   const own = deptForRole(profile.role);
-  const depts = isAdmin ? ['clinic', 'pharmacy', 'scan'] : own ? [own] : [];
+  const allDepts = isAdmin ? ['clinic', 'pharmacy', 'scan'] : own ? [own] : [];
+  const deptFilter = isAdmin && sp.dept && allDepts.includes(sp.dept) ? sp.dept : 'all';
+  const depts = deptFilter === 'all' ? allDepts : [deptFilter];
 
   const today = istToday();
   const thisYear = Number(today.slice(0, 4));
@@ -52,7 +55,7 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
     const last = new Date(Date.UTC(year - 1, thisMonth, 0)).getUTCDate();
     return `${year - 1}-${String(thisMonth).padStart(2, '0')}-${String(Math.min(Number(today.slice(8, 10)), last)).padStart(2, '0')}`;
   })();
-  const showScan = isAdmin || own === 'scan';
+  const showScan = (isAdmin && (deptFilter === 'all' || deptFilter === 'scan')) || own === 'scan';
   const periodFrom = month ? monthFrom! : `${year}-01-01`;
   const periodTo = month ? (monthTo! < today ? monthTo! : today) : isCurrent ? today : `${year}-12-31`;
   const lastYear = (d: string) => `${Number(d.slice(0, 4)) - 1}${d.slice(4)}`.replace(/-02-29$/, '-02-28');
@@ -63,7 +66,7 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
       ? supabase.from('daily_entries').select('entry_date, department, cash, upi, card, total, clinic_share_amount, notes').gte('entry_date', monthFrom!).lte('entry_date', monthTo!).order('entry_date')
       : Promise.resolve({ data: [] as any[] }),
     isCurrent ? supabase.rpc('income_summary', { p_from: partialFrom, p_to: partialTo }) : Promise.resolve({ data: [] as any[] }),
-    all((a, b) => supabase.from('daily_entries').select('entry_date, total').gte('entry_date', `${year}-01-01`).lte('entry_date', `${year}-12-31`).order('entry_date').range(a, b)),
+    all((a, b) => supabase.from('daily_entries').select('entry_date, department, total').gte('entry_date', `${year}-01-01`).lte('entry_date', `${year}-12-31`).order('entry_date').range(a, b)),
     showScan ? supabase.rpc('scan_type_summary', { p_from: periodFrom, p_to: periodTo }) : Promise.resolve({ data: null, error: null }),
     showScan ? supabase.rpc('scan_type_summary', { p_from: lastYear(periodFrom), p_to: lastYear(periodTo) }) : Promise.resolve({ data: null, error: null }),
   ]);
@@ -82,8 +85,9 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
     );
   }
 
-  const C = (cur.data ?? []) as any[];
-  const P = (prev.data ?? []) as any[];
+  const byDept = <T extends { department?: string }>(rows: T[]) => (deptFilter === 'all' ? rows : rows.filter((r) => r.department === deptFilter));
+  const C = byDept((cur.data ?? []) as any[]);
+  const P = byDept((prev.data ?? []) as any[]);
   const val = (rows: any[], m: number, dep: string | null, k = 'total') =>
     rows.filter((r) => r.month === m && (!dep || r.department === dep)).reduce((s, r) => s + Number(r[k] ?? 0), 0);
 
@@ -96,7 +100,7 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
   });
 
   const yearTotal = shownMonths.reduce((s, m) => s + val(C, m, null), 0);
-  const partialPrev = ((partial.data ?? []) as any[]).reduce((s, r) => s + Number(r.total ?? 0), 0);
+  const partialPrev = byDept((partial.data ?? []) as any[]).reduce((s, r) => s + Number(r.total ?? 0), 0);
   // last year's figure to compare a month with: same days for the running month, whole month otherwise
   const cmp = (m: number) => (isCurrent && m === thisMonth ? partialPrev : val(P, m, null));
   const lastComparable = shownMonths.reduce((s, m) => s + cmp(m), 0);
@@ -106,14 +110,14 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
   const activeMonths = shownMonths.filter((m) => val(C, m, null) > 0).length || 1;
   const hasLast = P.length > 0;
 
-  const D = (days.data ?? []) as any[];
+  const D = byDept((days.data ?? []) as any[]);
   const dayList = month ? Array.from({ length: Number(monthTo!.slice(8, 10)) }, (_, i) => `${monthFrom!.slice(0, 8)}${String(i + 1).padStart(2, '0')}`).filter((d) => d <= today) : [];
   const dval = (d: string, dep: string | null, k = 'total') => D.filter((r) => r.entry_date === d && (!dep || r.department === dep)).reduce((s, r) => s + Number(r[k] ?? 0), 0);
   const hasDay = (d: string, dep: string) => D.some((r) => r.entry_date === d && r.department === dep);
 
   // average income per weekday across the year (days with income only)
   const perDate = new Map<string, number>();
-  for (const r of yearDays) perDate.set(r.entry_date, (perDate.get(r.entry_date) ?? 0) + Number(r.total));
+  for (const r of byDept(yearDays)) perDate.set(r.entry_date, (perDate.get(r.entry_date) ?? 0) + Number(r.total));
   const wk = WEEKDAYS.map(() => ({ sum: 0, n: 0 }));
   for (const [d, t] of perDate) {
     if (t <= 0) continue;
@@ -151,17 +155,41 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
   const scanPeriodLabel = month ? `${MONTHS[month - 1]} ${year}` : isCurrent ? `${year} so far` : String(year);
 
   const exportHref = `/api/export/income?year=${year}${month ? `&month=${month}` : ''}`;
+  const reportHref = (opts: { y?: number; m?: number | null; d?: string }) => {
+    const q = new URLSearchParams({ year: String(opts.y ?? year) });
+    const mVal = opts.m === undefined ? month : opts.m;
+    if (mVal) q.set('month', String(mVal));
+    const dVal = opts.d ?? deptFilter;
+    if (dVal && dVal !== 'all') q.set('dept', dVal);
+    return `/reports?${q}`;
+  };
+  const openDaysCount = cal.filter((c) => c.state === 'entered' || c.state === 'partial').length;
+  const closedDaysCount = cal.filter((c) => c.state === 'closed').length;
+  const monthTotal = D.reduce((s, r) => s + Number(r.total), 0);
 
   return (
     <div className="space-y-6">
       <PageHeader title="Reports" subtitle={isAdmin ? 'Income by month and day, compared with last year.' : `${DEPT_LABEL[own ?? 'clinic']} income by month and day.`}>
+        {allDepts.length > 1 && (
+          <div className="seg">
+            <Link href={reportHref({ d: 'all' })} className={deptFilter === 'all' ? 'on' : ''}>
+              All
+            </Link>
+            {allDepts.map((d) => (
+              <Link key={d} href={reportHref({ d })} className={`inline-flex items-center gap-1.5 ${deptFilter === d ? 'on' : ''}`}>
+                <span className="h-2 w-2 rounded-sm" style={{ background: DEPT_COLOR[d] }} />
+                {d === 'scan' ? 'Scan' : DEPT_LABEL[d]}
+              </Link>
+            ))}
+          </div>
+        )}
         <div className="seg">
-          <Link href={`/reports?year=${year - 1}`} aria-label="Previous year">
+          <Link href={reportHref({ y: year - 1, m: null })} aria-label="Previous year">
             <ChevronLeft size={15} />
           </Link>
           <span className="on tabular">{year}</span>
           {year < thisYear ? (
-            <Link href={`/reports?year=${year + 1}`} aria-label="Next year">
+            <Link href={reportHref({ y: year + 1, m: null })} aria-label="Next year">
               <ChevronRight size={15} />
             </Link>
           ) : (
@@ -171,8 +199,9 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
           )}
         </div>
         <a href={exportHref} className="btn-ghost btn-sm">
-          <Download size={14} /> Export to Excel
+          <Download size={14} /> Excel
         </a>
+        <PrintButton />
       </PageHeader>
 
       <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -272,7 +301,7 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
                       {future ? (
                         <span className="text-slate-500">{MONTHS[m - 1]}</span>
                       ) : (
-                        <Link href={`/reports?year=${year}&month=${m}#days`} scroll={false} className="font-medium text-slate-900 hover:text-brand-700 hover:underline">
+                        <Link href={`${reportHref({ m })}#days`} scroll={false} className="font-medium text-slate-900 hover:text-brand-700 hover:underline">
                           {MONTHS[m - 1]}
                         </Link>
                       )}
@@ -398,9 +427,13 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
               <div className="card-title">
                 {MONTHS[month - 1]} {year}, day by day
               </div>
-              <div className="card-sub">{isAdmin ? 'Darker days earned more. Tap a day to open or correct it.' : 'Darker days earned more.'}</div>
+              <div className="card-sub">
+                {openDaysCount > 0 ? `${openDaysCount} open day${openDaysCount === 1 ? '' : 's'} · avg ${inr0(monthTotal / openDaysCount)}/day` : 'No entries yet'}
+                {closedDaysCount > 0 ? ` · ${closedDaysCount} closed` : ''}
+                {isAdmin ? ' · Tap a day to edit.' : ''}
+              </div>
             </div>
-            <Link href={`/reports?year=${year}`} scroll={false} className="icon-btn" aria-label="Close">
+            <Link href={reportHref({ m: null })} scroll={false} className="icon-btn print:hidden" aria-label="Close">
               <X size={17} />
             </Link>
           </div>
@@ -422,28 +455,43 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
               <tbody>
                 {dayList.map((d) => {
                   const t = dval(d, null);
+                  const dayRows = D.filter((r) => r.entry_date === d);
+                  const allClosed = dayRows.length > 0 && dayRows.every((r) => isClosed(r));
+                  const dayNotes = dayRows.map((r) => (r.notes && r.notes !== 'Closed' ? r.notes : '')).filter(Boolean);
                   const label = new Date(d + 'T00:00:00').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
                   return (
                     <tr key={d}>
                       <td className="whitespace-nowrap">
                         {isAdmin ? (
-                          <Link href={`/entry?date=${d}`} className="text-slate-800 hover:text-brand-700 hover:underline">
+                          <Link href={`/entry?date=${d}${deptFilter !== 'all' ? `&dept=${deptFilter}` : ''}`} className="text-slate-800 hover:text-brand-700 hover:underline">
                             {label}
                           </Link>
                         ) : (
                           <span className="text-slate-800">{label}</span>
                         )}
+                        {dayNotes.length > 0 && <div className="max-w-[220px] truncate text-[11px] text-slate-400">{dayNotes.join(' · ')}</div>}
                       </td>
                       {depts.length > 1 &&
-                        depts.map((dep) => (
-                          <td key={dep} className="num max-sm:hidden">
-                            {hasDay(d, dep) ? inr0(dval(d, dep)) : <span className="text-xs text-slate-300">—</span>}
-                          </td>
-                        ))}
+                        depts.map((dep) => {
+                          const row = dayRows.find((r) => r.department === dep);
+                          return (
+                            <td key={dep} className="num max-sm:hidden">
+                              {row && isClosed(row) ? (
+                                <span className="text-[11px] text-slate-400">Closed</span>
+                              ) : hasDay(d, dep) ? (
+                                inr0(dval(d, dep))
+                              ) : (
+                                <span className="text-xs text-slate-300">—</span>
+                              )}
+                            </td>
+                          );
+                        })}
                       <td className="num max-md:hidden text-slate-500">{t ? inr0(dval(d, null, 'cash')) : ''}</td>
                       <td className="num max-md:hidden text-slate-500">{t ? inr0(dval(d, null, 'upi')) : ''}</td>
                       <td className="num max-md:hidden text-slate-500">{t ? inr0(dval(d, null, 'card')) : ''}</td>
-                      <td className="num font-semibold text-slate-900">{t ? inr0(t) : <span className="text-xs font-normal text-slate-300">—</span>}</td>
+                      <td className="num font-semibold text-slate-900">
+                        {allClosed ? <span className="text-xs font-normal text-slate-400">Closed</span> : t ? inr0(t) : <span className="text-xs font-normal text-slate-300">—</span>}
+                      </td>
                     </tr>
                   );
                 })}

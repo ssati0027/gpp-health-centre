@@ -7,7 +7,7 @@ import EntryForm, { type StripDay, type ScanType, type EntryLog } from '@/compon
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Daily income' };
 
-export default async function Entry({ searchParams }: { searchParams: Promise<{ date?: string; mode?: string }> }) {
+export default async function Entry({ searchParams }: { searchParams: Promise<{ date?: string; mode?: string; dept?: string }> }) {
   const sp = await searchParams;
   const { supabase, profile } = await getSession();
   const isAdmin = profile.role === 'admin';
@@ -18,6 +18,7 @@ export default async function Entry({ searchParams }: { searchParams: Promise<{ 
   if (minDate && date < minDate) date = minDate;
   const own = deptForRole(profile.role);
   const depts = isAdmin ? ['clinic', 'pharmacy', 'scan'] : own ? [own] : [];
+  const initialDept = sp.dept && depts.includes(sp.dept) ? sp.dept : 'all';
   const stripLen = isAdmin ? 14 : 4;
   const from = addDays(today, -(stripLen - 1));
 
@@ -101,6 +102,7 @@ export default async function Entry({ searchParams }: { searchParams: Promise<{ 
         scanItems={scanItems}
         logs={logs}
         initialMode={initialMode}
+        initialDept={initialDept}
         incrementalReady={incrementalReady}
       />
     </div>

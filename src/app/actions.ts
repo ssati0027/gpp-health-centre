@@ -152,7 +152,9 @@ export async function addDailyEntries(_prev: { error?: string } | null, fd: Form
   revalidatePath('/entry');
   revalidatePath('/reports');
   revalidatePath('/settlements');
-  ok(`/entry?date=${date}`, `Added ${added.join(', ')}`);
+  const deptFilter = str(fd, 'dept_filter');
+  const q = deptFilter && DEPT[deptFilter] ? `&dept=${deptFilter}` : '';
+  ok(`/entry?date=${date}${q}`, `Added ${added.join(', ')}`);
 }
 
 export async function undoDailyEntryLog(fd: FormData) {

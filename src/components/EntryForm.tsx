@@ -17,9 +17,13 @@ import {
   Check,
   History,
   Undo2,
+  Copy,
+  MessageCircle,
+  Share2,
 } from 'lucide-react';
 import { addDailyEntries, saveDailyEntries, deleteDailyEntry, undoDailyEntryLog } from '@/app/actions';
 import { CLOSED_NOTE, fmtTime } from '@/lib/format';
+import { Modal } from './client-ui';
 
 type Entry = { id: string; cash: number; upi: number; card: number; notes: string | null; clinic_share_pct: number };
 export type StripDay = { date: string; total: number; state: 'done' | 'partial' | 'none' | 'closed' };
@@ -268,6 +272,182 @@ function ScanBlock({
   );
 }
 
+const QUICK_AMOUNTS = [100, 200, 300, 500, 1000];
+
+function QuickAddBar({
+  mode,
+  setMode,
+  onAdd,
+  onClear,
+  hasAmount,
+}: {
+  mode: 'cash' | 'upi' | 'card';
+  setMode: (m: 'cash' | 'upi' | 'card') => void;
+  onAdd: (amt: number) => void;
+  onClear: () => void;
+  hasAmount: boolean;
+}) {
+  return (
+    <div className="mt-2.5 flex flex-wrap items-center gap-1.5 md:pl-[18px]">
+      <div className="inline-flex rounded-md border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-medium">
+        {FIELDS.map(({ k, l }) => (
+          <button
+            key={k}
+            type="button"
+            onClick={() => setMode(k)}
+            className={`rounded px-2 py-0.5 transition ${mode === k ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+          >
+            {l}
+          </button>
+        ))}
+      </div>
+      {QUICK_AMOUNTS.map((amt) => (
+        <button
+          key={amt}
+          type="button"
+          onClick={() => onAdd(amt)}
+          className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium tabular text-slate-700 transition hover:border-brand-400 hover:bg-brand-50 hover:text-brand-800 active:scale-95"
+        >
+          +₹{amt.toLocaleString('en-IN')}
+        </button>
+      ))}
+      {hasAmount && (
+        <button type="button" onClick={onClear} className="ml-1 text-xs font-medium text-slate-400 hover:text-slate-700">
+          Clear
+        </button>
+      )}
+    </div>
+  );
+}
+
+function DaySummaryModal({
+  dateLabel,
+  depts,
+  existing,
+  scanCount,
+  isAdmin,
+}: {
+  dateLabel: string;
+  depts: string[];
+  existing: Record<string, Entry | undefined>;
+  scanCount: number;
+  isAdmin: boolean;
+}) {
+  const [copied, setCopied] = useState(false);
+  const rows = depts
+    .map((d) => {
+      const e = existing[d];
+      const cash = Number(e?.cash ?? 0);
+      const upi = Number(e?.upi ?? 0);
+      const card = Number(e?.card ?? 0);
+      const total = cash + upi + card;
+      const pct = d === 'clinic' ? 100 : Number(e?.clinic_share_pct ?? 0);
+      const share = Math.round((total * pct) / 100);
+      const closed = !!e && e.notes === CLOSED_NOTE && total === 0;
+      return { d, cash, upi, card, total, share, closed };
+    })
+    .filter((r) => r.total > 0 || r.closed);
+
+  const grand = rows.reduce((s, r) => s + r.total, 0);
+  const cash = rows.reduce((s, r) => s + r.cash, 0);
+  const upi = rows.reduce((s, r) => s + r.upi, 0);
+  const card = rows.reduce((s, r) => s + r.card, 0);
+  const clinicShare = rows.reduce((s, r) => s + r.share, 0);
+
+  const lines = [
+    `*GPP Health Centre — ${dateLabel}*`,
+    `Total collected: ${inr(grand)}`,
+    `Cash: ${inr(cash)} | UPI: ${inr(upi)} | Card: ${inr(card)}`,
+    '',
+    ...rows.map((r) =>
+      r.closed
+        ? `• ${LABEL[r.d]}: Closed`
+        : `• ${LABEL[r.d]}: ${inr(r.total)}${r.d === 'scan' && scanCount > 0 ? ` (${scanCount} scans)` : ''}${r.d !== 'clinic' ? ` · Clinic share ${inr(r.share)}` : ''}`
+    ),
+    ...(isAdmin && rows.length > 1 ? ['', `*Clinic earnings:* ${inr(clinicShare)}`] : []),
+  ];
+  const text = lines.join('\n');
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {}
+  };
+
+  return (
+    <Modal
+      title={`Day summary · ${dateLabel}`}
+      description="Ready to check your cash drawer or share on WhatsApp."
+      trigger={(open) => (
+        <button type="button" onClick={open} className="btn-ghost btn-sm">
+          <Share2 size={14} /> <span className="max-sm:hidden">Day summary</span><span className="sm:hidden">Summary</span>
+        </button>
+      )}
+    >
+      {(close) => (
+        <div className="space-y-4">
+          <div className="rounded-xl bg-slate-50 p-4">
+            <div className="text-xs font-medium text-slate-500">Total collected</div>
+            <div className="mt-0.5 text-2xl font-bold tabular text-slate-900">{inr(grand)}</div>
+            <div className="mt-3 grid grid-cols-3 gap-2 border-t border-slate-200/80 pt-3 text-xs">
+              <div>
+                <div className="text-slate-500">Cash</div>
+                <div className="mt-0.5 text-sm font-semibold tabular text-slate-900">{inr(cash)}</div>
+              </div>
+              <div>
+                <div className="text-slate-500">UPI</div>
+                <div className="mt-0.5 text-sm font-semibold tabular text-slate-900">{inr(upi)}</div>
+              </div>
+              <div>
+                <div className="text-slate-500">Card</div>
+                <div className="mt-0.5 text-sm font-semibold tabular text-slate-900">{inr(card)}</div>
+              </div>
+            </div>
+          </div>
+
+          <dl className="divide-y divide-slate-100 rounded-xl border border-slate-200 text-sm">
+            {rows.map((r) => (
+              <div key={r.d} className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+                <dt className="flex items-center gap-2 font-medium text-slate-700">
+                  <span className="h-2 w-2 rounded-sm" style={{ background: COLOR[r.d] }} />
+                  {LABEL[r.d]}
+                  {r.d === 'scan' && scanCount > 0 && <span className="text-xs font-normal text-slate-400">({scanCount} scans)</span>}
+                </dt>
+                <dd className="text-right tabular">
+                  <span className="font-semibold text-slate-900">{r.closed ? 'Closed' : inr(r.total)}</span>
+                  {!r.closed && r.d !== 'clinic' && <span className="block text-[11px] text-brand-700">Clinic {inr(r.share)}</span>}
+                </dd>
+              </div>
+            ))}
+            {isAdmin && rows.length > 1 && (
+              <div className="flex items-center justify-between gap-3 bg-brand-50/50 px-3.5 py-2.5 font-semibold">
+                <dt className="text-brand-900">Clinic earnings</dt>
+                <dd className="tabular text-brand-700">{inr(clinicShare)}</dd>
+              </div>
+            )}
+          </dl>
+
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" onClick={copy} className="btn-ghost">
+              {copied ? <Check size={15} className="text-emerald-600" /> : <Copy size={15} />} {copied ? 'Copied' : 'Copy text'}
+            </button>
+            <a href={`https://wa.me/?text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer" className="btn-ghost text-[#128c4b]">
+              <MessageCircle size={15} /> Send on WhatsApp
+            </a>
+          </div>
+          <div className="flex justify-end">
+            <button type="button" onClick={close} className="btn-primary">
+              Done
+            </button>
+          </div>
+        </div>
+      )}
+    </Modal>
+  );
+}
+
 export default function EntryForm({
   date,
   today,
@@ -280,6 +460,7 @@ export default function EntryForm({
   scanItems = {},
   logs = [],
   initialMode = 'add',
+  initialDept = 'all',
   incrementalReady = true,
 }: {
   date: string;
@@ -293,10 +474,13 @@ export default function EntryForm({
   scanItems?: Record<string, { scans: number; amount: number; clinic_share_pct: number }>;
   logs?: EntryLog[];
   initialMode?: 'add' | 'edit';
+  initialDept?: string;
   incrementalReady?: boolean;
 }) {
   const router = useRouter();
   const [mode, setMode] = useState<'add' | 'edit'>(initialMode);
+  const [focusDept, setFocusDept] = useState<string>(initialDept);
+  const [quickMode, setQuickMode] = useState<Record<string, 'cash' | 'upi' | 'card'>>({ clinic: 'cash', pharmacy: 'cash', scan: 'cash' });
   const [saveState, saveAction, saving] = useActionState(saveDailyEntries, null);
   const [addState, addAction, adding] = useActionState(addDailyEntries, null);
   const [deleting, startDelete] = useTransition();
@@ -383,7 +567,10 @@ export default function EntryForm({
   const go = (d: string) => {
     if (d === date) return;
     if (dirty && !window.confirm('You have changes that are not saved. Leave this day without saving?')) return;
-    router.push(`/entry?date=${d}${mode === 'edit' ? '&mode=edit' : ''}`, { scroll: false });
+    const params = new URLSearchParams({ date: d });
+    if (mode === 'edit') params.set('mode', 'edit');
+    if (focusDept !== 'all') params.set('dept', focusDept);
+    router.push(`/entry?${params}`, { scroll: false });
   };
 
   const longDate = new Date(date + 'T00:00:00').toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
@@ -403,13 +590,23 @@ export default function EntryForm({
       <form action={formAction} className="space-y-4">
         <input type="hidden" name="date" value={date} />
         <input type="hidden" name="mode" value={mode} />
+        <input type="hidden" name="dept_filter" value={focusDept} />
 
         {/* ---------- 1. pick the day ---------- */}
         <section className="card p-3 sm:p-4">
-          <div className="mb-2.5 flex items-center justify-between gap-3 px-1">
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 px-1">
             <div className="text-sm font-semibold text-slate-900">
               {date === today ? 'Today' : date === yesterday ? 'Yesterday' : 'Day'} · <span className="font-normal text-slate-600">{longDate}</span>
             </div>
+            {existingGrand > 0 && (
+              <DaySummaryModal
+                dateLabel={date === today ? `Today (${shortDate})` : shortDate}
+                depts={depts}
+                existing={existing}
+                scanCount={existingScanCount}
+                isAdmin={isAdmin}
+              />
+            )}
           </div>
           <div className="-mx-1 flex snap-x gap-1.5 overflow-x-auto px-1 pb-1 [scrollbar-width:none]">
             {strip.map((s) => {
@@ -471,19 +668,41 @@ export default function EntryForm({
 
         {/* ---------- 2. amounts ---------- */}
         <section className="card overflow-hidden">
-          {incrementalReady && (
+          {(incrementalReady || depts.length > 1) && (
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-4 py-3 md:px-5">
-              <div className="seg" role="tablist" aria-label="Entry mode">
-                <button type="button" role="tab" aria-selected={isAdd} onClick={() => switchMode('add')} className={isAdd ? 'on' : ''}>
-                  + Add to day
-                </button>
-                <button type="button" role="tab" aria-selected={!isAdd} onClick={() => switchMode('edit')} className={!isAdd ? 'on' : ''}>
-                  Edit day totals
-                </button>
+              <div className="flex flex-wrap items-center gap-2">
+                {incrementalReady && (
+                  <div className="seg" role="tablist" aria-label="Entry mode">
+                    <button type="button" role="tab" aria-selected={isAdd} onClick={() => switchMode('add')} className={isAdd ? 'on' : ''}>
+                      + Add to day
+                    </button>
+                    <button type="button" role="tab" aria-selected={!isAdd} onClick={() => switchMode('edit')} className={!isAdd ? 'on' : ''}>
+                      Edit day totals
+                    </button>
+                  </div>
+                )}
+                {depts.length > 1 && (
+                  <div className="seg" role="tablist" aria-label="Section filter">
+                    <button type="button" onClick={() => setFocusDept('all')} className={focusDept === 'all' ? 'on' : ''}>
+                      All
+                    </button>
+                    {depts.map((d) => (
+                      <button
+                        key={d}
+                        type="button"
+                        onClick={() => setFocusDept(d)}
+                        className={`inline-flex items-center gap-1.5 ${focusDept === d ? 'on' : ''}`}
+                      >
+                        <span className="h-2 w-2 rounded-sm" style={{ background: COLOR[d] }} />
+                        {d === 'scan' ? 'Scan' : LABEL[d]}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
               <span className="text-xs text-slate-500">
                 {isAdd
-                  ? `Type what you just collected — it adds onto ${date === today ? 'today’s' : `${shortDate}'s`} running total.`
+                  ? `Type or tap a quick amount — adds onto ${date === today ? 'today’s' : `${shortDate}'s`} running total.`
                   : 'View or adjust the full day’s total, or mark a section closed.'}
               </span>
             </div>
@@ -547,9 +766,10 @@ export default function EntryForm({
               const typed = d === 'scan' && hasTypes && !r.closed;
               if (!r.closed) idx += 3 + (typed ? scanTypes.length * 2 : 0);
               const rowTotal = total(d);
+              const hiddenDept = focusDept !== 'all' && focusDept !== d;
 
               return (
-                <div key={d} className={`px-4 py-4 md:px-5 ${r.touched ? 'bg-amber-50/30' : ''}`}>
+                <div key={d} className={`px-4 py-4 md:px-5 ${r.touched ? 'bg-amber-50/30' : ''} ${hiddenDept ? 'hidden' : ''}`}>
                   <input type="hidden" name="dept" value={d} />
                   <input type="hidden" name={`${d}_touched`} value={r.touched ? '1' : '0'} />
                   {!isAdd && r.closed && (
@@ -638,6 +858,19 @@ export default function EntryForm({
                     </div>
                   )}
 
+                  {isAdd && !typed && (
+                    <QuickAddBar
+                      mode={quickMode[d] ?? 'cash'}
+                      setMode={(m) => setQuickMode((cur) => ({ ...cur, [d]: m }))}
+                      hasAmount={rowTotal > 0}
+                      onAdd={(amt) => {
+                        const k = quickMode[d] ?? 'cash';
+                        patch(d, { [k]: String(Math.round(((Number(r[k]) || 0) + amt) * 100) / 100) } as Partial<Row>);
+                      }}
+                      onClear={() => patch(d, { cash: '', upi: '', card: '', touched: false }, false)}
+                    />
+                  )}
+
                   {/* note + small actions */}
                   {(isAdd || !r.closed) && r.showNote && (
                     <input
@@ -654,6 +887,19 @@ export default function EntryForm({
                     {(isAdd || !r.closed) && !r.showNote && (
                       <button type="button" onClick={() => patch(d, { showNote: true }, false)} className="inline-flex items-center gap-1 font-medium text-slate-500 hover:text-slate-800">
                         <StickyNote size={13} /> Add note
+                      </button>
+                    )}
+                    {isAdd && curTotal === 0 && !closedDay && rowTotal === 0 && !(d === 'scan' && scanTypesTotal > 0) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMode('edit');
+                          setRows({ ...buildRows('edit'), [d]: { ...buildRows('edit')[d], closed: true, touched: true } });
+                          setScan(buildScan('edit'));
+                        }}
+                        className="inline-flex items-center gap-1 font-medium text-slate-500 hover:text-slate-800"
+                      >
+                        <DoorClosed size={13} /> Closed {date === today ? 'today' : 'that day'}?
                       </button>
                     )}
                     {!isAdd && !r.closed && rowTotal === 0 && !(d === 'scan' && scanTypesTotal > 0) && (
@@ -703,7 +949,7 @@ export default function EntryForm({
           )}
 
           {/* ---------- 3. save / add ---------- */}
-          <div className="sticky bottom-0 z-10 flex items-center justify-between gap-3 border-t border-slate-200 bg-white/95 px-4 py-3 backdrop-blur md:px-5">
+          <div className="sticky bottom-[60px] z-10 flex items-center justify-between gap-3 border-t border-slate-200 bg-white/95 px-4 py-3 backdrop-blur md:px-5 lg:bottom-0">
             {isAdd ? (
               <>
                 <div className="min-w-0">
@@ -787,7 +1033,7 @@ export default function EntryForm({
       </form>
 
       {/* ---------- 4. incremental updates log for this day ---------- */}
-      {incrementalReady && logs.length > 0 && (
+      {incrementalReady && logs.filter((l) => focusDept === 'all' || l.department === focusDept).length > 0 && (
         <section className="card overflow-hidden">
           <div className="card-head">
             <div className="flex items-center gap-2">
@@ -795,13 +1041,14 @@ export default function EntryForm({
               <div>
                 <div className="card-title">Updates on {date === today ? 'today' : shortDate}</div>
                 <div className="card-sub">
-                  {logs.length} {logs.length === 1 ? 'addition' : 'additions'} · newest first
+                  {logs.filter((l) => focusDept === 'all' || l.department === focusDept).length}{' '}
+                  {logs.filter((l) => focusDept === 'all' || l.department === focusDept).length === 1 ? 'addition' : 'additions'} · newest first
                 </div>
               </div>
             </div>
           </div>
           <ul className="divide-y divide-slate-100">
-            {logs.map((l) => {
+            {logs.filter((l) => focusDept === 'all' || l.department === focusDept).map((l) => {
               const parts = [
                 Number(l.cash) > 0 ? `Cash ${inr(Number(l.cash))}` : '',
                 Number(l.upi) > 0 ? `UPI ${inr(Number(l.upi))}` : '',

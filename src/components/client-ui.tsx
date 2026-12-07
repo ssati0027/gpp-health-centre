@@ -31,7 +31,7 @@ export function Toaster() {
 
   if (!toast) return null;
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-4 z-[60] flex justify-center px-4 print:hidden md:bottom-auto md:left-auto md:right-6 md:top-6 md:justify-end">
+    <div className="pointer-events-none fixed inset-x-0 bottom-20 z-[60] flex justify-center px-4 print:hidden md:bottom-auto md:left-auto md:right-6 md:top-6 md:justify-end">
       <div
         key={toast.id}
         role="status"
