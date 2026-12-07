@@ -98,12 +98,12 @@ export default async function Services({ searchParams }: { searchParams: Promise
           </div>
           <div className="mt-2 flex justify-between text-xs">
             <span className="text-brand-700">Clinic {defaultPct}%</span>
-            <span className="text-orange-700">{dept === 'clinic' ? 'Other' : DEPT_LABEL[dept]} {100 - defaultPct}%</span>
+            <span className="text-orange-700">{dept === 'clinic' ? 'Other' : `${DEPT_LABEL[dept]} keeps`} {100 - defaultPct}%</span>
           </div>
           <p className="mt-4 text-[13px] leading-relaxed text-slate-500">
             {dept === 'clinic'
               ? 'Clinic services normally stay 100% with the clinic.'
-              : `For every ₹100 billed by the ${DEPT_LABEL[dept].toLowerCase()}, the clinic keeps ₹${defaultPct} and ₹${100 - defaultPct} is payable to them. A service with its own % overrides this.`}
+              : `The ${DEPT_LABEL[dept].toLowerCase()} collects the money. For every ₹100 it bills, it keeps ₹${100 - defaultPct} and owes the clinic ₹${defaultPct}. A service with its own % overrides this.`}
           </p>
         </aside>
       </div>

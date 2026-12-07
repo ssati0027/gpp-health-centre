@@ -18,13 +18,16 @@ Access is enforced in the database (Row Level Security), not just hidden in the 
 Set the **clinic share %** on the Services page: one default per department, and an optional override per service
 (e.g. X-Ray 30%, Ultrasound 25%). Each bill stores the % used, so old bills never change when you edit prices later.
 Discounts are spread across items before the share is calculated. The Settlements page shows, per date range, the
-clinic share and the amount payable to each partner, item by item.
+clinic share earned from each partner. The pharmacy and scan centre collect payment from patients
+themselves; the doctor records each handover of the clinic share ("Record payment"), and the app shows
+the outstanding balance each partner owes.
 
 ## Setup (about 20 minutes)
 
 1. **Supabase**: create a free project at supabase.com.
    - SQL Editor: paste and run `supabase/schema.sql`.
-   - SQL Editor: then run `supabase/002_dashboard.sql` (dashboard charts and speed indexes).
+   - SQL Editor: then run `supabase/002_dashboard.sql` (dashboard charts and speed indexes)
+     and `supabase/003_partner_payments.sql` (track shares handed over by pharmacy and scan centre).
    - Authentication > Providers > Email: turn **off** "Allow new users to sign up".
 2. **First doctor login**:
    - Authentication > Users > Add user (email + password, tick Auto Confirm).

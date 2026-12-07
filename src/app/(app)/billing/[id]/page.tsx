@@ -245,10 +245,15 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
                   <dd className="font-semibold tabular text-brand-700">{inr(inv.clinic_share_amount)}</dd>
                 </div>
                 {inv.department !== 'clinic' && (
-                  <div className="flex justify-between">
-                    <dt className="text-slate-600">Payable to partner</dt>
-                    <dd className="font-semibold tabular text-slate-900">{inr(inv.partner_amount)}</dd>
-                  </div>
+                  <>
+                    <div className="flex justify-between">
+                      <dt className="text-slate-600">{DEPT_LABEL[inv.department]} keeps</dt>
+                      <dd className="font-semibold tabular text-slate-900">{inr(inv.partner_amount)}</dd>
+                    </div>
+                    <p className="pt-1 text-xs leading-relaxed text-slate-500">
+                      Paid to the {DEPT_LABEL[inv.department].toLowerCase()}. The clinic share is added to what they owe on the Settlements page.
+                    </p>
+                  </>
                 )}
               </dl>
             </div>

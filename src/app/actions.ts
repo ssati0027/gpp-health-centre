@@ -228,3 +228,33 @@ export async function resetPassword(fd: FormData) {
   if (error) fail('/users', error.message);
   ok('/users', 'Password updated');
 }
+
+// ---------- partner share collection (admin) ----------
+export async function recordPartnerPayment(fd: FormData) {
+  const { supabase } = await adminOnly();
+  const back = str(fd, 'back') || '/settlements';
+  const department = str(fd, 'department');
+  const amount = num(fd, 'amount');
+  if (!['pharmacy', 'scan'].includes(department) || !amount || amount <= 0) fail(back, 'Enter a valid amount');
+  const { error } = await supabase.from('partner_payments').insert({
+    department,
+    amount,
+    paid_on: str(fd, 'paid_on') || undefined,
+    mode: str(fd, 'mode') || 'cash',
+    reference: str(fd, 'reference') || null,
+    notes: str(fd, 'notes') || null,
+  });
+  if (error) fail(back, error.message);
+  revalidatePath('/settlements');
+  revalidatePath('/dashboard');
+  ok(back, `Recorded ₹${amount!.toLocaleString('en-IN')} received from ${department === 'scan' ? 'Scan Centre' : 'Pharmacy'}`);
+}
+
+export async function deletePartnerPayment(fd: FormData) {
+  const { supabase } = await adminOnly();
+  const back = str(fd, 'back') || '/settlements';
+  const { error } = await supabase.from('partner_payments').delete().eq('id', str(fd, 'id'));
+  if (error) fail(back, error.message);
+  revalidatePath('/settlements');
+  ok(back, 'Payment entry removed');
+}

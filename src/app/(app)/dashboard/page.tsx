@@ -5,7 +5,6 @@ import {
   HandCoins,
   Users,
   ReceiptText,
-  Clock3,
   ArrowRight,
   AlertTriangle,
   ScanLine,
@@ -48,7 +47,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const prevTo = addDays(from, -1);
   const prevFrom = addDays(prevTo, -(days - 1));
 
-  const [statsRes, prevRes, todayRes, yestRes, recent] = await Promise.all([
+  const [statsRes, prevRes, todayRes, yestRes, recent, balRes] = await Promise.all([
     supabase.rpc('dashboard_stats', { p_from: from, p_to: today }),
     supabase.rpc('settlement_departments', { p_from: prevFrom, p_to: prevTo }),
     supabase.rpc('settlement_departments', { p_from: today, p_to: today }),
@@ -58,7 +57,14 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       .select('id, invoice_no, department, total, status, payment_mode, created_at, patients(name, uhid)')
       .order('created_at', { ascending: false })
       .limit(7),
+    supabase.rpc('partner_balances'),
   ]);
+  const balances = (balRes.data ?? []) as any[];
+  const owed = balRes.error ? null : balances.reduce((a, b) => a + Math.max(0, Number(b.outstanding)), 0);
+  const owedSub = balances
+    .filter((b) => Number(b.outstanding) > 0.009)
+    .map((b) => `${DEPT_LABEL[b.department]} ${inr0(b.outstanding)}`)
+    .join(' · ');
 
   const stats: any = statsRes.data;
   const prev = (prevRes.data ?? []) as any[];
@@ -111,8 +117,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           { label: 'Bills today', value: String(sumRows(todayRows, 'invoice_count')), d: null },
           ...(isAdmin
             ? [
-                { label: 'Clinic share today', value: inr0(sumRows(todayRows, 'clinic_share')), d: null },
-                { label: 'Partners today', value: inr0(sumRows(todayRows, 'partner_payable')), d: null },
+                { label: 'Clinic earnings today', value: inr0(sumRows(todayRows, 'clinic_share')), d: null },
+                { label: 'Collected by partners today', value: inr0(sumRows(todayRows.filter((r) => r.department !== 'clinic'), 'net')), d: null },
               ]
             : []),
         ].map((x) => (
@@ -120,7 +126,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
             <div className="text-xs font-medium text-slate-500">{x.label}</div>
             <div className="mt-1 flex items-baseline gap-2">
               <span className="text-xl font-semibold tabular text-slate-900">{x.value}</span>
-              {x.d != null && (
+              {x.d != null && Math.abs(x.d) >= 1 && (
                 <span className={`text-xs font-medium ${x.d >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
                   {x.d >= 0 ? '↑' : '↓'} {Math.abs(x.d).toFixed(0)}% vs yesterday
                 </span>
@@ -144,13 +150,15 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
             <Kpi icon={IndianRupee} label="Revenue" value={inr0(totals.net)} delta={delta(totals.net, sumRows(prev, 'net'))} sub={`vs previous ${days}d`} />
             {isAdmin ? (
               <>
-                <Kpi icon={Building2} label="Clinic share" value={inr0(totals.clinic_share)} delta={delta(totals.clinic_share, sumRows(prev, 'clinic_share'))} sub={`vs previous ${days}d`} />
-                <Kpi icon={HandCoins} label="Payable to partners" value={inr0(totals.partner)} sub={rangeText} />
+                <Kpi icon={Building2} label="Clinic earnings" value={inr0(totals.clinic_share)} delta={delta(totals.clinic_share, sumRows(prev, 'clinic_share'))} sub={`vs previous ${days}d`} />
+                <Link href="/settlements" className="block transition hover:-translate-y-0.5">
+                  <Kpi icon={HandCoins} label="Due from partners" value={owed == null ? '—' : inr0(owed)} sub={owed == null ? 'Run 003 SQL to track' : owedSub || 'All settled'} />
+                </Link>
               </>
             ) : (
               <>
                 <Kpi icon={ReceiptText} label="Bills" value={String(totals.bills ?? 0)} delta={delta(totals.bills, sumRows(prev, 'invoice_count'))} sub={`vs previous ${days}d`} />
-                <Kpi icon={Clock3} label="Unpaid (due)" value={inr0(totals.due)} sub={rangeText} />
+                <Kpi icon={HandCoins} label="Share owed to clinic" value={owed == null ? '—' : inr0(owed)} sub="Balance to hand over" />
               </>
             )}
             <Kpi icon={Users} label="Patients" value={Number(stats.patients_total).toLocaleString('en-IN')} sub={`${stats.patients_new} new · ${rangeText.toLowerCase()}`} />

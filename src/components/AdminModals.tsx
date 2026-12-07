@@ -139,7 +139,7 @@ export function DefaultShareButton({ code, pct, action }: { code: string; pct: n
             <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-slate-400">%</span>
           </div>
           <p className="hint">
-            The clinic keeps this % of each {LABEL[code]} bill; the rest is payable to the {LABEL[code].toLowerCase()}. Existing bills keep the % they were saved with.
+            The clinic’s share of each {LABEL[code]} bill. The {LABEL[code].toLowerCase()} collects the full amount and owes the clinic this %. Existing bills keep the % they were saved with.
           </p>
           <div className="mt-6 flex justify-end gap-2">
             <button type="button" onClick={close} className="btn-ghost">
@@ -245,6 +245,94 @@ export function ResetPasswordButton({ id, name, action }: { id: string; name: st
               Cancel
             </button>
             <SubmitButton pendingText="Saving…">Set password</SubmitButton>
+          </div>
+        </form>
+      )}
+    </Modal>
+  );
+}
+
+const PMODES = [
+  { k: 'cash', l: 'Cash' },
+  { k: 'upi', l: 'UPI' },
+  { k: 'bank', l: 'Bank transfer' },
+  { k: 'cheque', l: 'Cheque' },
+];
+
+export function RecordPaymentButton({
+  dept,
+  outstanding,
+  action,
+  back = '/settlements',
+  className = 'btn-primary btn-sm',
+  label = 'Record payment',
+}: {
+  dept: 'pharmacy' | 'scan';
+  outstanding: number;
+  action: (fd: FormData) => void;
+  back?: string;
+  className?: string;
+  label?: string;
+}) {
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  const due = Math.max(0, Math.round(outstanding * 100) / 100);
+  return (
+    <Modal
+      title={`Payment received from ${LABEL[dept]}`}
+      description={`Record the clinic share the ${LABEL[dept].toLowerCase()} has handed over. Outstanding now: ₹${due.toLocaleString('en-IN')}.`}
+      trigger={(open) => (
+        <button type="button" onClick={open} className={className}>
+          <Plus size={15} /> {label}
+        </button>
+      )}
+    >
+      {(close) => (
+        <form action={action} className="space-y-4">
+          <input type="hidden" name="department" value={dept} />
+          <input type="hidden" name="back" value={back} />
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="label" htmlFor="pp-amt">
+                Amount received
+              </label>
+              <div className="relative">
+                <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-slate-400">₹</span>
+                <input id="pp-amt" name="amount" type="number" min="0.01" step="0.01" required defaultValue={due || ''} className="input pl-7 tabular" />
+              </div>
+            </div>
+            <div>
+              <label className="label" htmlFor="pp-date">
+                Date
+              </label>
+              <input id="pp-date" name="paid_on" type="date" defaultValue={today} max={today} className="input" />
+            </div>
+          </div>
+          <div>
+            <span className="label">Mode</span>
+            <div className="grid grid-cols-4 gap-1.5">
+              {PMODES.map((m, i) => (
+                <label key={m.k} className="cursor-pointer">
+                  <input type="radio" name="mode" value={m.k} defaultChecked={i === 0} className="peer sr-only" />
+                  <span className="flex h-10 items-center justify-center rounded-lg border border-slate-300 px-1 text-center text-xs font-medium text-slate-600 transition peer-checked:border-brand-500 peer-checked:bg-brand-50 peer-checked:text-brand-800 peer-checked:ring-1 peer-checked:ring-brand-500">
+                    {m.l}
+                  </span>
+                </label>
+              ))}
+            </div>
+          </div>
+          <div>
+            <label className="label" htmlFor="pp-ref">
+              Reference <span className="font-normal text-slate-400">(optional)</span>
+            </label>
+            <input id="pp-ref" name="reference" className="input" placeholder="UPI ref / cheque no. / note" />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" onClick={close} className="btn-ghost">
+              Cancel
+            </button>
+            <SubmitButton pendingText="Saving…">
+              <Save size={16} /> Save payment
+            </SubmitButton>
           </div>
         </form>
       )}

@@ -30,7 +30,7 @@ export async function GET(req: NextRequest) {
   const { data, error } = await q;
   if (error) return NextResponse.json({ error: error.message }, { status: 400 });
 
-  const head = ['Bill No', 'Date', 'Time', 'Patient', 'Patient ID', 'Phone', 'Department', 'Subtotal', 'Discount', 'Total', 'Clinic share', 'Partner amount', 'Payment', 'Status', 'Notes'];
+  const head = ['Bill No', 'Date', 'Time', 'Patient', 'Patient ID', 'Phone', 'Department', 'Subtotal', 'Discount', 'Total', 'Clinic share', 'Partner keeps', 'Payment', 'Status', 'Notes'];
   const lines = (data ?? []).map((r: any) => {
     const d = new Date(r.created_at);
     return [

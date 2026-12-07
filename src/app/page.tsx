@@ -16,12 +16,12 @@ import {
 import { CLINIC } from '@/lib/clinic';
 
 const SERVICES = [
-  { icon: Stethoscope, title: 'General Medicine', text: 'Consultation and treatment for fever, infections, BP and everyday illness.' },
-  { icon: Activity, title: 'Diabetes Care', text: 'Sugar monitoring, HbA1c review, medicines and long-term diabetes management.' },
-  { icon: HeartPulse, title: 'Procedures', text: 'Dressing, injections, IV fluids, nebulisation, ECG and suture removal.' },
-  { icon: Pill, title: 'Pharmacy', text: 'Prescribed medicines available right inside the centre.' },
-  { icon: ScanLine, title: 'Scan Centre', text: 'X-Ray, ultrasound and echo, with reports sent straight to the doctor.' },
-  { icon: FileText, title: 'Digital Records', text: 'Your visits, bills and reports kept safely together in one place.' },
+  { icon: Stethoscope, tone: 'bg-teal-50 text-teal-600 ring-teal-100', title: 'General Medicine', text: 'Consultation and treatment for fever, infections, BP and everyday illness.' },
+  { icon: Activity, tone: 'bg-rose-50 text-rose-600 ring-rose-100', title: 'Diabetes Care', text: 'Sugar monitoring, HbA1c review, medicines and long-term diabetes management.' },
+  { icon: HeartPulse, tone: 'bg-red-50 text-red-600 ring-red-100', title: 'Procedures', text: 'Dressing, injections, IV fluids, nebulisation, ECG and suture removal.' },
+  { icon: Pill, tone: 'bg-amber-50 text-amber-600 ring-amber-100', title: 'Pharmacy', text: 'Prescribed medicines available right inside the centre.' },
+  { icon: ScanLine, tone: 'bg-sky-50 text-sky-600 ring-sky-100', title: 'Scan Centre', text: 'X-Ray, ultrasound and echo, with reports sent straight to the doctor.' },
+  { icon: FileText, tone: 'bg-violet-50 text-violet-600 ring-violet-100', title: 'Digital Records', text: 'Your visits, bills and reports kept safely together in one place.' },
 ];
 
 export default function Home() {
@@ -124,26 +124,34 @@ export default function Home() {
       </section>
 
       {/* Services */}
-      <section id="services" className="mx-auto max-w-6xl px-4 py-16">
-        <div className="max-w-2xl">
-          <h2 className="text-2xl font-bold text-slate-900 md:text-3xl">What we offer</h2>
-          <p className="mt-2 text-slate-600">Everything you need for a visit, without going anywhere else.</p>
-        </div>
-        <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {SERVICES.map(({ icon: I, title, text }) => (
-            <div key={title} className="card transition hover:-translate-y-0.5 hover:shadow-md">
-              <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-brand-50 text-brand-600">
-                <I size={22} />
-              </span>
-              <h3 className="mt-4 font-semibold text-slate-900">{title}</h3>
-              <p className="mt-1 text-sm text-slate-600">{text}</p>
-            </div>
-          ))}
+      <section id="services" className="border-y border-slate-100 bg-slate-50/70">
+        <div className="mx-auto max-w-6xl px-4 py-16 md:py-20">
+          <div className="mx-auto max-w-2xl text-center">
+            <span className="text-sm font-semibold uppercase tracking-wider text-brand-600">Our services</span>
+            <h2 className="mt-2 text-3xl font-bold tracking-tight text-slate-900 md:text-4xl">Everything for your visit, in one place</h2>
+            <p className="mt-3 text-slate-600">See the doctor, collect your medicines and get your scans done without going anywhere else.</p>
+          </div>
+          <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {SERVICES.map(({ icon: I, tone, title, text }) => (
+              <div
+                key={title}
+                className="group flex gap-4 rounded-2xl border border-slate-200/80 bg-white p-6 shadow-[0_1px_2px_rgba(16,24,40,0.04)] transition duration-200 hover:-translate-y-1 hover:border-brand-200 hover:shadow-lg hover:shadow-brand-900/5"
+              >
+                <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl ring-1 ring-inset transition group-hover:scale-105 ${tone}`}>
+                  <I size={22} strokeWidth={1.8} />
+                </span>
+                <div className="min-w-0">
+                  <h3 className="text-base font-semibold text-slate-900">{title}</h3>
+                  <p className="mt-1.5 text-sm leading-relaxed text-slate-600">{text}</p>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       </section>
 
       {/* Staff CTA */}
-      <section className="mx-auto max-w-6xl px-4 pb-16">
+      <section className="mx-auto max-w-6xl px-4 py-16">
         <div className="flex flex-col items-start justify-between gap-4 rounded-3xl bg-brand-700 p-8 text-white md:flex-row md:items-center">
           <div>
             <h2 className="text-xl font-bold md:text-2xl">Staff, pharmacy and scan centre</h2>
