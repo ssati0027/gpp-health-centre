@@ -36,7 +36,7 @@ export async function signIn(fd: FormData) {
 export async function signOut() {
   const supabase = await createClient();
   await supabase.auth.signOut();
-  redirect('/login');
+  redirect('/');
 }
 
 // ---------- patients ----------
@@ -257,4 +257,15 @@ export async function deletePartnerPayment(fd: FormData) {
   if (error) fail(back, error.message);
   revalidatePath('/settlements');
   ok(back, 'Payment entry removed');
+}
+
+/** Inline sign-in for the homepage: returns an error instead of redirecting to /login. */
+export async function signInInline(_prev: { error?: string } | null, fd: FormData) {
+  const email = str(fd, 'email');
+  const password = str(fd, 'password');
+  if (!email || !password) return { error: 'Enter your email and password' };
+  const supabase = await createClient();
+  const { error } = await supabase.auth.signInWithPassword({ email, password });
+  if (error) return { error: 'Wrong email or password' };
+  redirect('/dashboard');
 }

@@ -28,7 +28,7 @@ export const getSession = cache(async () => {
   const supabase = await createClient();
   const { data } = await supabase.auth.getClaims();
   const userId = data?.claims?.sub;
-  if (!userId) redirect('/login');
+  if (!userId) redirect('/?login=1');
   const { data: profile } = await supabase
     .from('profiles')
     .select('id, full_name, email, role, active')

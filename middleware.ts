@@ -33,11 +33,11 @@ export async function middleware(request: NextRequest) {
 
   if (!userId && !isPublic) {
     const url = request.nextUrl.clone();
-    url.pathname = '/login';
-    url.search = '';
+    url.pathname = '/';
+    url.search = '?login=1';
     return NextResponse.redirect(url);
   }
-  if (userId && path === '/login') {
+  if (userId && (path === '/login' || (path === '/' && request.nextUrl.searchParams.get('login') === '1'))) {
     const url = request.nextUrl.clone();
     url.pathname = '/dashboard';
     url.search = '';
