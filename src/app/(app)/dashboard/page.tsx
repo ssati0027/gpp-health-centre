@@ -117,9 +117,14 @@ export default async function Dashboard() {
               <Plus size={14} /> Enter {missing.length === depts.length ? 'today’s income' : missing.map((x) => DEPT_LABEL[x]).join(', ')}
             </Link>
           ) : (
-            <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-600">
-              <CheckCircle2 size={14} /> All entered
-            </span>
+            <div className="flex items-center gap-2.5">
+              <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-600">
+                <CheckCircle2 size={14} /> All entered
+              </span>
+              <Link href="/entry" className="btn-ghost btn-sm">
+                <Plus size={14} /> Add income
+              </Link>
+            </div>
           )}
         </div>
         <div className={`grid grid-cols-2 gap-px bg-slate-100 ${depts.length > 1 ? 'sm:grid-cols-4' : ''}`}>

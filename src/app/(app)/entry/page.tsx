@@ -2,12 +2,12 @@ import { AlertTriangle } from 'lucide-react';
 import { getSession, deptForRole, DEPT_LABEL } from '@/lib/auth';
 import { istToday, addDays, isClosed } from '@/lib/format';
 import { PageHeader } from '@/components/ui';
-import EntryForm, { type StripDay, type ScanType } from '@/components/EntryForm';
+import EntryForm, { type StripDay, type ScanType, type EntryLog } from '@/components/EntryForm';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Daily income' };
 
-export default async function Entry({ searchParams }: { searchParams: Promise<{ date?: string }> }) {
+export default async function Entry({ searchParams }: { searchParams: Promise<{ date?: string; mode?: string }> }) {
   const sp = await searchParams;
   const { supabase, profile } = await getSession();
   const isAdmin = profile.role === 'admin';
@@ -22,12 +22,17 @@ export default async function Entry({ searchParams }: { searchParams: Promise<{ 
   const from = addDays(today, -(stripLen - 1));
 
   const wantScan = depts.includes('scan');
-  const [day, recent, deps, types, items] = await Promise.all([
+  const [day, recent, deps, types, items, logsRes] = await Promise.all([
     supabase.from('daily_entries').select('id, department, cash, upi, card, notes, clinic_share_pct').eq('entry_date', date),
     supabase.from('daily_entries').select('entry_date, department, total, notes').gte('entry_date', from).lte('entry_date', today),
     supabase.from('departments').select('code, default_clinic_share_pct'),
     wantScan ? supabase.from('scan_types').select('id, name, clinic_share_pct, active, sort_order').order('sort_order') : Promise.resolve({ data: [] as any[], error: null }),
     wantScan ? supabase.from('daily_scan_items').select('scan_type_id, scans, amount, clinic_share_pct').eq('entry_date', date) : Promise.resolve({ data: [] as any[], error: null }),
+    supabase
+      .from('daily_entry_logs')
+      .select('id, department, cash, upi, card, total, scan_items, notes, created_by_name, created_at')
+      .eq('entry_date', date)
+      .order('created_at', { ascending: false }),
   ]);
 
   if (day.error) {
@@ -43,6 +48,10 @@ export default async function Entry({ searchParams }: { searchParams: Promise<{ 
       </div>
     );
   }
+
+  const incrementalReady = !logsRes.error;
+  const logs = ((logsRes.error ? [] : logsRes.data ?? []) as EntryLog[]);
+  const initialMode: 'add' | 'edit' = !incrementalReady || sp.mode === 'edit' ? 'edit' : 'add';
 
   const existing = Object.fromEntries(((day.data ?? []) as any[]).map((e) => [e.department, e]));
   const pcts = Object.fromEntries(((deps.data ?? []) as any[]).map((d) => [d.code, Number(d.default_clinic_share_pct)]));
@@ -67,12 +76,20 @@ export default async function Entry({ searchParams }: { searchParams: Promise<{ 
         title="Daily income"
         subtitle={
           isAdmin
-            ? 'Pick a day, type what each section collected, then Save.'
-            : `Type today’s ${DEPT_LABEL[own ?? 'clinic'].toLowerCase()} collection by cash, UPI and card, then Save.`
+            ? 'Add each patient’s collection as you go, or switch to Edit totals to adjust the whole day.'
+            : `Add each ${DEPT_LABEL[own ?? 'clinic'].toLowerCase()} collection as you go, or edit today’s total.`
         }
       />
+      {!incrementalReady && (
+        <div className="card card-pad mb-4 flex items-start gap-3 border-amber-200 bg-amber-50 text-sm text-amber-900">
+          <AlertTriangle size={18} className="mt-0.5 shrink-0" />
+          <div>
+            To add income incrementally throughout the day, run <code className="font-mono">supabase/008_incremental_updates.sql</code> in the Supabase SQL Editor, then refresh.
+          </div>
+        </div>
+      )}
       <EntryForm
-        key={`${date}-${((day.data ?? []) as any[]).map((e) => e.id + e.cash + e.upi + e.card + e.notes).join()}-${itemRows.map((i) => i.scan_type_id + i.scans + i.amount).join()}`}
+        key={`${date}-${initialMode}-${((day.data ?? []) as any[]).map((e) => e.id + e.cash + e.upi + e.card + e.notes).join()}-${itemRows.map((i) => i.scan_type_id + i.scans + i.amount).join()}-${logs.map((l) => l.id).join()}`}
         date={date}
         today={today}
         depts={depts}
@@ -82,6 +99,9 @@ export default async function Entry({ searchParams }: { searchParams: Promise<{ 
         isAdmin={isAdmin}
         scanTypes={scanTypes}
         scanItems={scanItems}
+        logs={logs}
+        initialMode={initialMode}
+        incrementalReady={incrementalReady}
       />
     </div>
   );

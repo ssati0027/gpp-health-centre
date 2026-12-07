@@ -17,7 +17,8 @@ The doctor sees daily, monthly and yearly income, compares with last year, and e
 Access is enforced in the database (Row Level Security), not just hidden in the screens.
 
 Other things it does:
-- **Closed days**: on Daily income, "Closed today? Mark it" records a day with no income, so it stops showing as missing.
+- **Incremental daily updates**: on Daily income, **+ Add to day** lets you enter each patient or batch as they finish and atomically adds it onto the day's running total (with an activity list for the day and one-tap Undo). Switch to **Edit day totals** anytime to adjust the full day or mark it closed.
+- **Closed days**: on Daily income (Edit day totals), "Closed today? Mark it" records a day with no income, so it stops showing as missing.
 - **Missing days**: the dashboard lists earlier days a section forgot to enter; tap one to fill it in.
 - **Reports**: month-by-month chart against last year, average income per weekday, how patients paid, and a
   calendar for each month (darker days earned more). Export to Excel downloads a real Excel file (summary, day-by-day and all-entries sheets).
@@ -39,7 +40,7 @@ The pharmacy and scan centre collect from patients themselves; the doctor record
 ## Setup
 
 1. **Supabase**: create a free project at supabase.com.
-   - SQL Editor: run `supabase/schema.sql`, then `supabase/005_daily_income.sql`, then `supabase/007_scan_types.sql`.
+   - SQL Editor: run `supabase/schema.sql`, then `supabase/005_daily_income.sql`, then `supabase/007_scan_types.sql`, then `supabase/008_incremental_updates.sql`.
    - Optional sample data: `supabase/demo_data.sql` adds 2 years of dummy entries; `supabase/demo_data_remove.sql`
      removes only those (real entries are kept).
    - Optional cleanup: `supabase/006_remove_patient_tables.sql` deletes the old patient, billing, scan report and

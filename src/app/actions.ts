@@ -92,7 +92,80 @@ export async function saveDailyEntries(_prev: { error?: string } | null, fd: For
   if (!saved.length) return { error: 'Enter at least one amount' };
   revalidatePath('/dashboard');
   revalidatePath('/entry');
-  ok(`/entry?date=${date}`, `Saved ${saved.join(', ')} for ${new Date(date + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}`);
+  revalidatePath('/reports');
+  revalidatePath('/settlements');
+  const mode = str(fd, 'mode') === 'edit' ? '&mode=edit' : '';
+  ok(`/entry?date=${date}${mode}`, `Saved ${saved.join(', ')} for ${new Date(date + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}`);
+}
+
+export async function addDailyEntries(_prev: { error?: string } | null, fd: FormData) {
+  const { supabase } = await getSession();
+  const date = str(fd, 'date');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { error: 'Choose a valid date' };
+  const depts = fd.getAll('dept').map(String).filter((d) => DEPT[d]);
+  if (!depts.length) return { error: 'Nothing to add' };
+
+  const added: string[] = [];
+  for (const d of depts) {
+    const cash = num(fd, `${d}_cash`) ?? 0;
+    const upi = num(fd, `${d}_upi`) ?? 0;
+    const card = num(fd, `${d}_card`) ?? 0;
+    if ([cash, upi, card].some((v) => !Number.isFinite(v) || v < 0)) return { error: `${DEPT[d]}: amounts must be 0 or more` };
+
+    const typeIds = d === 'scan' ? fd.getAll('scan_type_id').map(String) : [];
+    const items = typeIds
+      .map((id) => ({ type_id: id, scans: Math.round(num(fd, `scan_t_${id}_n`) ?? 0), amount: num(fd, `scan_t_${id}_amt`) ?? 0 }))
+      .filter((x) => x.scans > 0 || x.amount > 0);
+    if (items.some((x) => !Number.isFinite(x.scans) || !Number.isFinite(x.amount) || x.scans < 0 || x.amount < 0)) {
+      return { error: 'Scan Centre: scan counts and amounts must be 0 or more' };
+    }
+
+    const rowTotal = cash + upi + card;
+    if (rowTotal === 0 && items.length === 0) continue;
+
+    const itemsTotal = items.reduce((s, x) => s + x.amount, 0);
+    if (items.length && Math.abs(itemsTotal - rowTotal) > 0.004) {
+      return { error: `Scan Centre: scan amounts add up to ₹${itemsTotal} but cash + UPI + card is ₹${rowTotal}. Make them match.` };
+    }
+    if (rowTotal <= 0) return { error: `${DEPT[d]}: enter an amount greater than 0` };
+
+    const { error } = typeIds.length
+      ? await supabase.rpc('add_scan_day', { p_date: date, p_cash: cash, p_upi: upi, p_card: card, p_notes: str(fd, `${d}_notes`), p_items: items })
+      : await supabase.rpc('add_daily_entry', {
+          p_date: date,
+          p_department: d,
+          p_cash: cash,
+          p_upi: upi,
+          p_card: card,
+          p_notes: str(fd, `${d}_notes`),
+        });
+    if (error) {
+      if (error.message.includes('add_daily_entry') || error.message.includes('add_scan_day')) {
+        return { error: 'Run supabase/008_incremental_updates.sql in the Supabase SQL Editor first.' };
+      }
+      return { error: `${DEPT[d]}: ${error.message}` };
+    }
+    added.push(`₹${rowTotal.toLocaleString('en-IN')} to ${DEPT[d]}`);
+  }
+  if (!added.length) return { error: 'Enter at least one amount to add' };
+  revalidatePath('/dashboard');
+  revalidatePath('/entry');
+  revalidatePath('/reports');
+  revalidatePath('/settlements');
+  ok(`/entry?date=${date}`, `Added ${added.join(', ')}`);
+}
+
+export async function undoDailyEntryLog(fd: FormData) {
+  const { supabase } = await getSession();
+  const date = str(fd, 'date');
+  const id = str(fd, 'id');
+  const { error } = await supabase.rpc('undo_daily_entry_log', { p_log_id: id });
+  if (error) fail(`/entry?date=${date}`, error.message);
+  revalidatePath('/dashboard');
+  revalidatePath('/entry');
+  revalidatePath('/reports');
+  revalidatePath('/settlements');
+  ok(`/entry?date=${date}`, 'Update removed from today’s total');
 }
 
 export async function deleteDailyEntry(fd: FormData) {
@@ -101,7 +174,10 @@ export async function deleteDailyEntry(fd: FormData) {
   const { error } = await supabase.from('daily_entries').delete().eq('id', str(fd, 'id'));
   if (error) fail(`/entry?date=${date}`, error.message);
   revalidatePath('/dashboard');
-  ok(`/entry?date=${date}`, 'Entry deleted');
+  revalidatePath('/entry');
+  revalidatePath('/reports');
+  revalidatePath('/settlements');
+  ok(`/entry?date=${date}&mode=edit`, 'Entry deleted');
 }
 
 // ---------- scan types (admin) ----------
