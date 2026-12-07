@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { IndianRupee, CalendarRange, Building2, HandCoins, ArrowRight, AlertTriangle, Plus, CheckCircle2, CircleDashed, DoorClosed, CalendarX2 } from 'lucide-react';
+import { IndianRupee, CalendarRange, Building2, HandCoins, ArrowRight, AlertTriangle, Plus, CheckCircle2, CircleDashed, DoorClosed } from 'lucide-react';
 import { getSession, DEPT_LABEL, deptForRole } from '@/lib/auth';
 import { inr0, istToday, addDays, isClosed } from '@/lib/format';
 import { PageHeader, Kpi } from '@/components/ui';
@@ -92,13 +92,6 @@ export default async function Dashboard() {
     { name: 'Card', amount: sum(M, 'card') },
   ].sort((a, b) => b.amount - a.amount);
   const missing = depts.filter((dep) => !todayRows.find((r) => r.department === dep));
-  // earlier days with a section not entered (partners can only fix the last 3 days themselves)
-  const L30 = (last30.data ?? []) as any[];
-  const lookback = isAdmin ? 14 : 3;
-  const gaps = Array.from({ length: lookback }, (_, i) => addDays(today, -(i + 1)))
-    .map((day) => ({ day, depts: depts.filter((dep) => !L30.some((r) => r.entry_date === day && r.department === dep)) }))
-    .filter((g) => g.depts.length);
-  const shortDay = (d: string) => new Date(d + 'T00:00:00').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
 
   return (
     <div className="space-y-6">
@@ -158,34 +151,6 @@ export default async function Dashboard() {
             <div className="mt-0.5 text-lg font-semibold tabular text-brand-700">{inr0(sum(todayRows, 'clinic_share_amount'))}</div>
           </div>
         </div>
-        {gaps.length > 0 && (
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-amber-100 bg-amber-50/60 px-4 py-2.5 text-[13px]">
-            <span className="inline-flex items-center gap-1.5 font-medium text-amber-800">
-              <CalendarX2 size={15} /> {gaps.length === 1 ? '1 earlier day' : `${gaps.length} earlier days`} not entered
-            </span>
-            <div className="flex flex-wrap gap-1.5">
-              {gaps.slice(0, 6).map((g) => (
-                <Link
-                  key={g.day}
-                  href={`/entry?date=${g.day}`}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-amber-200 bg-white px-2 py-0.5 text-xs text-slate-700 transition hover:border-amber-300 hover:text-slate-900"
-                  title={g.depts.map((x) => DEPT_LABEL[x]).join(', ')}
-                >
-                  {shortDay(g.day)}
-                  {depts.length > 1 && (
-                    <span className="flex gap-0.5">
-                      {g.depts.map((x) => (
-                        <span key={x} className="h-1.5 w-1.5 rounded-full" style={{ background: DEPT_COLOR[x] }} />
-                      ))}
-                    </span>
-                  )}
-                </Link>
-              ))}
-              {gaps.length > 6 && <span className="self-center text-xs text-amber-700">+{gaps.length - 6} more</span>}
-            </div>
-            <span className="text-xs text-amber-700/80 sm:ml-auto">Closed that day? Open it and mark it closed.</span>
-          </div>
-        )}
       </section>
 
       {/* KPIs */}
